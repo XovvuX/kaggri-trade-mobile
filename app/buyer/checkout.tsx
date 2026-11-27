@@ -9,11 +9,14 @@ import {
   Switch,
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
 import { colors, fontSize, fontWeight, spacing, borderRadius, shadows } from "@/theme";
+import { Stepper } from "@/components/Stepper";
 import { useCartStore } from "@/stores/cart-store";
 import { useCheckoutStore } from "@/stores/checkout-store";
 import { useAuthStore } from "@/stores/auth-store";
@@ -89,13 +92,11 @@ export default function CheckoutScreen() {
   const [deliveryNote, setDeliveryNote] = useState(storeAddress.deliveryNote || "");
 
   // 2. VAT Invoice
-  const [invoiceRequested, setInvoiceRequested] = useState(true);
-  const [invoiceCompany, setInvoiceCompany] = useState(user?.company || "HTX Bách Hóa Xanh");
-  const [invoiceTaxCode, setInvoiceTaxCode] = useState(user?.taxCode || "0312345678");
-  const [invoiceAddress, setInvoiceAddress] = useState(
-    "128 Đường số 7, Phường Bình Trị Đông B, Quận Bình Tân, TP. Hồ Chí Minh"
-  );
-  const [invoiceEmail, setInvoiceEmail] = useState(user?.email || "hoadon@bachhoaxanh.example");
+  const [invoiceRequested, setInvoiceRequested] = useState(Boolean(user?.company));
+  const [invoiceCompany, setInvoiceCompany] = useState(user?.company || "");
+  const [invoiceTaxCode, setInvoiceTaxCode] = useState(user?.taxCode || "");
+  const [invoiceAddress, setInvoiceAddress] = useState("");
+  const [invoiceEmail, setInvoiceEmail] = useState(user?.email || "");
 
   // 3. Payment Method
   const [selectedMethod, setSelectedMethod] =
@@ -248,24 +249,43 @@ export default function CheckoutScreen() {
   const estimatedItemsTotal = effectiveCartItems.reduce((s, i) => s + i.amount, 0);
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
       <View style={[styles.topBar, { paddingTop: Math.max(insets.top + 8, 12) }]}>
         <Pressable
           onPress={() => (step === "quote_review" ? setStep("form") : router.back())}
           style={styles.iconBtn}
-          hitSlop={6}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại"
         >
-          <MaterialIcons name="arrow-back" size={20} color={colors.onSurface} />
+          <MaterialIcons name="arrow-back" size={22} color={colors.onSurface} />
         </Pressable>
-        <Text style={styles.topTitle}>
+        <Text style={styles.topTitle} accessibilityRole="header">
           {step === "form" ? "Thông tin đặt hàng" : "Chi tiết báo giá xem trước"}
         </Text>
-        <View style={{ width: 36 }} />
+        <View style={{ width: 40 }} />
+      </View>
+
+      <View style={styles.stepperWrap}>
+        <Stepper
+          steps={[
+            { key: "form", label: "Thông tin giao nhận" },
+            { key: "quote", label: "Xem báo giá & Thanh toán" },
+          ]}
+          current={step === "form" ? 0 : 1}
+        />
       </View>
 
       {step === "form" ? (
         <>
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.scroll}
+          >
             {/* 1. Delivery Address */}
             <View style={styles.sectionCard}>
               <View style={styles.sectionHeader}>
@@ -285,43 +305,63 @@ export default function CheckoutScreen() {
                   <TextInput
                     style={styles.input}
                     placeholder="Họ và tên người nhận *"
+                    placeholderTextColor={colors.muted}
+                    autoComplete="name"
+                    textContentType="name"
+                    returnKeyType="next"
                     value={recipientName}
                     onChangeText={setRecipientName}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Số điện thoại *"
+                    placeholderTextColor={colors.muted}
                     keyboardType="phone-pad"
+                    autoComplete="tel"
+                    textContentType="telephoneNumber"
+                    returnKeyType="next"
                     value={recipientPhone}
                     onChangeText={setRecipientPhone}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Tỉnh / Thành phố *"
+                    placeholderTextColor={colors.muted}
+                    returnKeyType="next"
                     value={province}
                     onChangeText={setProvince}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Quận / Huyện"
+                    placeholderTextColor={colors.muted}
+                    returnKeyType="next"
                     value={district}
                     onChangeText={setDistrict}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Phường / Xã *"
+                    placeholderTextColor={colors.muted}
+                    returnKeyType="next"
                     value={ward}
                     onChangeText={setWard}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Số nhà, tên đường *"
+                    placeholderTextColor={colors.muted}
+                    autoComplete="street-address"
+                    textContentType="fullStreetAddress"
+                    returnKeyType="next"
                     value={addressLine}
                     onChangeText={setAddressLine}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Ghi chú giao hàng"
+                    placeholderTextColor={colors.muted}
+                    returnKeyType="done"
                     value={deliveryNote}
                     onChangeText={setDeliveryNote}
                   />
@@ -359,25 +399,37 @@ export default function CheckoutScreen() {
                   <TextInput
                     style={styles.input}
                     placeholder="Tên đơn vị / Doanh nghiệp"
+                    placeholderTextColor={colors.muted}
+                    returnKeyType="next"
                     value={invoiceCompany}
                     onChangeText={setInvoiceCompany}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Mã số thuế"
+                    placeholderTextColor={colors.muted}
+                    keyboardType="numeric"
+                    returnKeyType="next"
                     value={invoiceTaxCode}
                     onChangeText={setInvoiceTaxCode}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Địa chỉ xuất hóa đơn"
+                    placeholderTextColor={colors.muted}
+                    returnKeyType="next"
                     value={invoiceAddress}
                     onChangeText={setInvoiceAddress}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Email nhận hóa đơn điện tử"
+                    placeholderTextColor={colors.muted}
                     keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoComplete="email"
+                    textContentType="emailAddress"
+                    returnKeyType="done"
                     value={invoiceEmail}
                     onChangeText={setInvoiceEmail}
                   />
@@ -586,7 +638,7 @@ export default function CheckoutScreen() {
           </View>
         </>
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -602,8 +654,14 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
   },
-  iconBtn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  iconBtn: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   topTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.onSurface },
+  stepperWrap: {
+    backgroundColor: colors.panel,
+    paddingHorizontal: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
   scroll: { padding: spacing.md, gap: 12, paddingBottom: 110 },
   sectionCard: {
     backgroundColor: colors.panel,

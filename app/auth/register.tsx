@@ -96,33 +96,32 @@ export default function RegisterScreen() {
         style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 24 }}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
-        {/* Top Story Panel matching .auth-story in Kaggri-Trade */}
-        <View style={[styles.authStory, { paddingTop: insets.top + 16 }]}>
-          <KaggriBrand />
-
-          <View style={styles.storyContent}>
-            <Text style={styles.storyEyebrow}>NÔNG SẢN VIỆT · CHỌN LỌC TỪ VÙNG TRỒNG</Text>
-            <Text style={styles.storyTitle}>
-              Kết nối nguồn tốt.{"\n"}
-              <Text style={styles.storyTitleItalic}>Gieo trồng niềm tin.</Text>
-            </Text>
-            <Text style={styles.storyDesc}>
-              Kaggri đồng hành cùng nhà vườn, hợp tác xã và đối tác thu mua trên hành trình đưa nông sản Việt đi xa hơn.
-            </Text>
+        {/* Compact Mobile Auth Header */}
+        <View style={[styles.authStory, { paddingTop: insets.top + 12 }]}>
+          <View style={styles.authTopBar}>
+            <Pressable
+              onPress={() =>
+                router.canGoBack() ? router.back() : router.replace("/(buyer)")
+              }
+              style={styles.backIconBtn}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel="Quay lại"
+            >
+              <MaterialIcons name="arrow-back" size={20} color={colors.dark} />
+            </Pressable>
+            <KaggriBrand compact />
+            <View style={{ width: 38 }} />
           </View>
+          <Text style={styles.storyDescCompact}>
+            Kết nối nhà vườn, hợp tác xã và đối tác thu mua B2B.
+          </Text>
         </View>
 
-        {/* Form Panel matching .auth-form in Kaggri-Trade */}
+        {/* Form Panel */}
         <View style={styles.authForm}>
-          <Pressable
-            onPress={() => router.push("/(buyer)")}
-            style={styles.backToCatalog}
-            hitSlop={6}
-          >
-            <Text style={styles.backToCatalogText}>← Trở về khám phá</Text>
-          </Pressable>
-
           <Text style={styles.formEyebrow}>CHÀO MỪNG ĐẾN KAGGRI</Text>
           <Text style={styles.formTitle}>Tạo tài khoản</Text>
           <Text style={styles.formLead}>
@@ -145,6 +144,10 @@ export default function RegisterScreen() {
               placeholder="Nguyễn Văn A"
               value={fullName}
               onChangeText={setFullName}
+              autoComplete="name"
+              textContentType="name"
+              autoCapitalize="words"
+              returnKeyType="next"
             />
 
             <Input
@@ -152,6 +155,9 @@ export default function RegisterScreen() {
               placeholder="ban@doanhnghiep.vn"
               keyboardType="email-address"
               autoCapitalize="none"
+              autoComplete="email"
+              textContentType="emailAddress"
+              returnKeyType="next"
               value={email}
               onChangeText={setEmail}
             />
@@ -160,10 +166,18 @@ export default function RegisterScreen() {
               label="Mật khẩu"
               placeholder="••••••••"
               secureTextEntry={!showPass}
+              autoComplete="new-password"
+              textContentType="newPassword"
+              returnKeyType="next"
               value={password}
               onChangeText={setPassword}
               rightElement={
-                <Pressable onPress={() => setShowPass(!showPass)} hitSlop={8}>
+                <Pressable
+                  onPress={() => setShowPass(!showPass)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={showPass ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                >
                   <MaterialIcons
                     name={showPass ? "visibility" : "visibility-off"}
                     size={18}
@@ -177,6 +191,9 @@ export default function RegisterScreen() {
               label="Số điện thoại"
               placeholder="0912345678"
               keyboardType="phone-pad"
+              autoComplete="tel"
+              textContentType="telephoneNumber"
+              returnKeyType="next"
               value={phone}
               onChangeText={setPhone}
             />
@@ -291,11 +308,29 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   authStory: {
     backgroundColor: "#e9eedf",
-    paddingHorizontal: 22,
-    paddingBottom: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: "#dce4d2",
-    gap: 14,
+    paddingHorizontal: 20,
+    paddingBottom: 14,
+    gap: 8,
+  },
+  authTopBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  backIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.panel,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  storyDescCompact: {
+    fontSize: fontSize["body-sm"],
+    color: colors.textSecondary,
+    textAlign: "center",
   },
   storyContent: {
     gap: 6,

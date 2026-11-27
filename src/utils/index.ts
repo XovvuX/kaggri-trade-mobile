@@ -1,4 +1,5 @@
 import type { Product, Vendor, PriceTier, CartItem } from "@/types";
+import type { KaggriParentOrder } from "@/services/api";
 
 export function formatVND(value: number): string {
   return new Intl.NumberFormat("vi-VN", {
@@ -82,14 +83,21 @@ export function groupCartByVendor<T extends { vendorId: string }>(items: T[]): R
 
 export function getParentOrderStatusText(status: string): string {
   const map: Record<string, string> = {
-    AWAITING_PAYMENT: "Chờ chọn phương thức thanh toán",
-    PAYMENT_PROCESSING: "Đang xử lý thanh toán",
-    PENDING_SUPPLIER_CONFIRMATION: "Chờ nhà cung cấp xác nhận",
-    PARTIALLY_CONFIRMED: "Đã xác nhận một phần",
-    CONFIRMED: "Nhà cung cấp đã xác nhận",
-    PARTIALLY_PAID: "Đã thanh toán một phần",
+    AWAITING_PAYMENT: "Chờ thanh toán",
+    PAYMENT_PROCESSING: "Đang xử lý TT",
+    PENDING_SUPPLIER_CONFIRMATION: "Chờ NCC duyệt",
+    PARTIALLY_CONFIRMED: "Xác nhận một phần",
+    CONFIRMED: "NCC đã xác nhận",
+    PARTIALLY_PAID: "TT một phần",
     PAID: "Đã thanh toán",
-    REJECTED: "Tất cả VendorOrder bị từ chối",
+    PREPARING: "Đang chuẩn bị",
+    READY_TO_SHIP: "Sẵn sàng giao",
+    SHIPPED: "Đang giao hàng",
+    DELIVERED: "Đã giao hàng",
+    COMPLETED: "Hoàn tất",
+    CANCELLED: "Đã hủy",
+    EXPIRED: "Đã hết hạn",
+    REJECTED: "NCC từ chối",
   };
   return map[status] || status;
 }
@@ -134,4 +142,84 @@ export function getStatusChipColor(status: string): string {
     SCHEDULED: "#8b5cf6",
   };
   return map[status] || "#6b7280";
+}
+
+export type BuyerOrderTabKey =
+  | "ALL"
+  | "AWAITING_PAYMENT"
+  | "PENDING_SUPPLIER_CONFIRMATION"
+  | "PREPARING"
+  | "SHIPPING"
+  | "COMPLETED"
+  | "CANCELLED";
+
+export function matchesBuyerOrderTab(
+  order: KaggriParentOrder,
+  tab: BuyerOrderTabKey
+): boolean {
+  if (tab === "ALL") return true;
+  const vendorStatuses = order.vendorOrders.map((vo) => vo.status);
+
+  if (tab === "AWAITING_PAYMENT") {
+    return (
+      order.status === "AWAITING_PAYMENT" ||
+      order.status === "PAYMENT_PROCESSING" ||
+      vendorStatuses.includes("PENDING_PAYMENT")
+    );
+  }
+  if (tab === "PENDING_SUPPLIER_CONFIRMATION") {
+    return (
+      order.status === "PENDING_SUPPLIER_CONFIRMATION" ||
+      order.status === "PARTIALLY_CONFIRMED" ||
+      vendorStatuses.includes("AWAITING_CONFIRMATION")
+    );
+  }
+  if (tab === "PREPARING") {
+    return (
+      order.status === "PAID" ||
+      order.status === "CONFIRMED" ||
+      vendorStatuses.some(
+        (s) => s === "PAID" || s === "PREPARING" || s === "READY_TO_SHIP"
+      )
+    );
+  }
+  if (tab === "SHIPPING") {
+    return vendorStatuses.includes("SHIPPED");
+  }
+  if (tab === "COMPLETED") {
+    return (
+      order.status === "COMPLETED" ||
+      (vendorStatuses.length > 0 &&
+        vendorStatuses.every((s) => s === "DELIVERED" || s === "COMPLETED"))
+    );
+  }
+  if (tab === "CANCELLED") {
+    return (
+      order.status === "CANCELLED" ||
+      order.status === "REJECTED" ||
+      order.status === "EXPIRED" ||
+      (vendorStatuses.length > 0 &&
+        vendorStatuses.every((s) => s === "CANCELLED" || s === "REJECTED"))
+    );
+  }
+  return order.status === tab;
+}
+
+export function countBuyerOrdersByTab(
+  orders: KaggriParentOrder[]
+): Record<BuyerOrderTabKey, number> {
+  const keys: BuyerOrderTabKey[] = [
+    "ALL",
+    "AWAITING_PAYMENT",
+    "PENDING_SUPPLIER_CONFIRMATION",
+    "PREPARING",
+    "SHIPPING",
+    "COMPLETED",
+    "CANCELLED",
+  ];
+  const counts = {} as Record<BuyerOrderTabKey, number>;
+  for (const key of keys) {
+    counts[key] = orders.filter((o) => matchesBuyerOrderTab(o, key)).length;
+  }
+  return counts;
 }

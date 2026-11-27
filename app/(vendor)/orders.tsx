@@ -1,19 +1,27 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
+  FlatList,
   Pressable,
   TextInput,
   ActivityIndicator,
   RefreshControl,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialIcons } from "@expo/vector-icons";
-import { colors, fontSize, fontWeight, spacing, borderRadius, shadows } from "@/theme";
-import { KaggriBrand } from "@/components/Header";
+import {
+  colors,
+  fontSize,
+  fontWeight,
+  spacing,
+  borderRadius,
+  serifFont,
+  tabularNums,
+} from "@/theme";
 import { EmptyState } from "@/components/EmptyState";
 import { vendorOrderService, formatSaleUnit } from "@/services";
 import type { KaggriVendorOrder } from "@/services/api";
@@ -22,18 +30,30 @@ import { formatVND, getVendorOrderStatusText, getStatusChipColor } from "@/utils
 const TABS = [
   { key: "ALL", label: "Tất cả" },
   { key: "AWAITING_CONFIRMATION", label: "Chờ xác nhận" },
-  { key: "PAID", label: "Đã thanh toán" },
+  { key: "PAID", label: "Đã TT · Chờ chuẩn bị" },
   { key: "PREPARING", label: "Đang chuẩn bị" },
   { key: "READY_TO_SHIP", label: "Sẵn sàng giao" },
-  { key: "COMPLETED", label: "Hoàn thành" },
+  { key: "COMPLETED", label: "Hoàn tất" },
   { key: "CANCELLED", label: "Đã hủy" },
 ];
+
+function matchesVendorTab(order: KaggriVendorOrder, tabKey: string): boolean {
+  if (tabKey === "ALL") return true;
+  if (tabKey === "COMPLETED") {
+    return order.status === "DELIVERED" || order.status === "COMPLETED";
+  }
+  if (tabKey === "CANCELLED") {
+    return order.status === "CANCELLED" || order.status === "REJECTED";
+  }
+  return order.status === tabKey;
+}
 
 export default function VendorOrdersScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
   const [tab, setTab] = useState("ALL");
+  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [orders, setOrders] = useState<KaggriVendorOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -48,19 +68,31 @@ export default function VendorOrdersScreen() {
       const res = await vendorOrderService.list({ page: 1, limit: 50 });
       setOrders(res.items || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tải danh sách đơn hàng.");
+      setError(
+        err instanceof Error ? err.message : "Không thể tải danh sách đơn hàng."
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
   }, []);
 
-  useEffect(() => {
-    loadOrders();
-  }, [loadOrders]);
+  useFocusEffect(
+    useCallback(() => {
+      loadOrders();
+    }, [loadOrders])
+  );
+
+  const tabCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const t of TABS) {
+      map[t.key] = orders.filter((o) => matchesVendorTab(o, t.key)).length;
+    }
+    return map;
+  }, [orders]);
 
   const filtered = orders.filter((o) => {
-    const matchTab = tab === "ALL" || o.status === tab;
+    const matchTab = matchesVendorTab(o, tab);
     const q = searchQuery.trim().toLowerCase();
     const matchSearch =
       !q ||
@@ -72,41 +104,104 @@ export default function VendorOrdersScreen() {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <KaggriBrand compact />
-        <Pressable style={styles.refreshIconBtn} onPress={() => loadOrders(true)}>
-          <MaterialIcons name="refresh" size={20} color={colors.primary} />
-        </Pressable>
-      </View>
-
-      <View style={styles.searchWrap}>
-        <MaterialIcons name="search" size={18} color={colors.muted} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Tìm theo mã đơn VO hoặc tên nông sản..."
-          placeholderTextColor={colors.muted}
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-        />
-      </View>
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.tabScroll}
-        contentContainerStyle={styles.tabContent}
-      >
-        {TABS.map((t) => (
+        <Text style={styles.headerTitle} accessibilityRole="header">
+          Đơn hàng B2B
+        </Text>
+        <View style={styles.headerActions}>
           <Pressable
-            key={t.key}
-            style={[styles.tabPill, tab === t.key && styles.tabPillActive]}
-            onPress={() => setTab(t.key)}
+            style={styles.headerIconBtn}
+            onPress={() => setSearchOpen((prev) => !prev)}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Tìm kiếm đơn hàng"
           >
-            <Text style={[styles.tabText, tab === t.key && styles.tabTextActive]}>
-              {t.label}
-            </Text>
+            <MaterialIcons
+              name={searchOpen ? "close" : "search"}
+              size={21}
+              color={colors.dark}
+            />
           </Pressable>
-        ))}
-      </ScrollView>
+          <Pressable
+            style={styles.headerIconBtn}
+            onPress={() => loadOrders(true)}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Làm mới danh sách đơn"
+          >
+            <MaterialIcons name="refresh" size={20} color={colors.dark} />
+          </Pressable>
+        </View>
+      </View>
+
+      {searchOpen && (
+        <View style={styles.searchWrap}>
+          <MaterialIcons name="search" size={18} color={colors.muted} />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Tìm theo mã đơn VO hoặc tên nông sản..."
+            placeholderTextColor={colors.muted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            returnKeyType="search"
+            autoFocus
+          />
+          {searchQuery.length > 0 && (
+            <Pressable onPress={() => setSearchQuery("")} hitSlop={6}>
+              <MaterialIcons name="close" size={16} color={colors.muted} />
+            </Pressable>
+          )}
+        </View>
+      )}
+
+      {/* Underline Tabs with Count Badges */}
+      <View style={styles.tabBarWrap}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabContent}
+        >
+          {TABS.map((t) => {
+            const active = tab === t.key;
+            const count = tabCounts[t.key] ?? 0;
+            const badgeText = count > 99 ? "99+" : String(count);
+            const urgent =
+              (t.key === "AWAITING_CONFIRMATION" || t.key === "PAID") && !active;
+            return (
+              <Pressable
+                key={t.key}
+                style={[styles.tabItem, active && styles.tabItemActive]}
+                onPress={() => setTab(t.key)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+              >
+                <View style={styles.tabLabelRow}>
+                  <Text style={[styles.tabText, active && styles.tabTextActive]}>
+                    {t.label}
+                  </Text>
+                  {count > 0 && (
+                    <View
+                      style={[
+                        styles.tabBadge,
+                        active && styles.tabBadgeActive,
+                        urgent && styles.tabBadgeUrgent,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.tabBadgeText,
+                          (active || urgent) && { color: colors.white },
+                        ]}
+                      >
+                        {badgeText}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
 
       {loading && orders.length === 0 ? (
         <View style={styles.centerBox}>
@@ -120,96 +215,128 @@ export default function VendorOrdersScreen() {
           </Pressable>
         </View>
       ) : (
-        <ScrollView
+        <FlatList
+          data={filtered}
+          keyExtractor={(item) => item.id}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: insets.bottom + 90 },
+          ]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => loadOrders(true)}
               tintColor={colors.primary}
+              colors={[colors.primary]}
             />
           }
-        >
-          {filtered.length === 0 ? (
+          ListEmptyComponent={
             <EmptyState
               emoji="📦"
               title="Chưa có đơn hàng"
               description="Các đơn hàng từ người mua thuộc HTX/NCC của bạn sẽ hiển thị tại đây."
+              actionLabel={tab !== "ALL" ? "Xem tất cả đơn" : undefined}
+              onAction={tab !== "ALL" ? () => setTab("ALL") : undefined}
             />
-          ) : (
-            filtered.map((order) => {
-              const firstItem = order.items[0];
-              const chipColor = getStatusChipColor(order.status);
+          }
+          renderItem={({ item: order }) => {
+            const firstItem = order.items[0];
+            const chipColor = getStatusChipColor(order.status);
 
-              return (
-                <Pressable
-                  key={order.id}
-                  style={styles.orderCard}
-                  onPress={() => router.push(`/vendor/order/${order.id}`)}
-                >
-                  <View style={styles.orderTop}>
-                    <Text style={styles.orderCode}>#{order.orderNumber}</Text>
-                    <View style={[styles.statusBadge, { backgroundColor: `${chipColor}20` }]}>
-                      <Text style={[styles.statusBadgeText, { color: chipColor }]}>
-                        {getVendorOrderStatusText(order.status)}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.orderBody}>
-                    {firstItem ? (
-                      <Text style={styles.itemName} numberOfLines={2}>
-                        {firstItem.productNameSnapshot} • {firstItem.quantity}{" "}
-                        {formatSaleUnit(firstItem.saleUnitSnapshot)}
-                        {order.items.length > 1
-                          ? ` (+${order.items.length - 1} mặt hàng khác)`
-                          : ""}
-                      </Text>
-                    ) : null}
-                    <Text style={styles.itemSub}>
-                      Tiền hàng: {formatVND(order.merchandiseSubtotalVnd)} • Phí VC:{" "}
-                      {formatVND(order.shippingFeeVnd)}
+            return (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.orderCard,
+                  pressed && { opacity: 0.96 },
+                ]}
+                onPress={() => router.push(`/vendor/order/${order.id}`)}
+                accessibilityRole="button"
+              >
+                <View style={styles.orderTop}>
+                  <Text style={styles.orderCode}>#{order.orderNumber}</Text>
+                  <View
+                    style={[
+                      styles.statusBadge,
+                      { backgroundColor: `${chipColor}20` },
+                    ]}
+                  >
+                    <Text style={[styles.statusBadgeText, { color: chipColor }]}>
+                      {getVendorOrderStatusText(order.status)}
                     </Text>
                   </View>
+                </View>
 
-                  <View style={styles.orderFooter}>
-                    <View>
-                      <Text style={styles.totalLabel}>Tổng đơn con</Text>
-                      <Text style={styles.totalAmount}>{formatVND(order.totalVnd)}</Text>
-                    </View>
-                    <View style={styles.detailBtn}>
-                      <Text style={styles.detailBtnText}>Xử lý đơn</Text>
-                      <MaterialIcons name="chevron-right" size={16} color={colors.primary} />
-                    </View>
+                <View style={styles.orderBody}>
+                  {firstItem ? (
+                    <Text style={styles.itemName} numberOfLines={2}>
+                      {firstItem.productNameSnapshot} • {firstItem.quantity}{" "}
+                      {formatSaleUnit(firstItem.saleUnitSnapshot)}
+                      {order.items.length > 1
+                        ? ` (+${order.items.length - 1} mặt hàng khác)`
+                        : ""}
+                    </Text>
+                  ) : null}
+                  <Text style={styles.itemSub}>
+                    Tiền hàng: {formatVND(order.merchandiseSubtotalVnd)} • Phí VC:{" "}
+                    {formatVND(order.shippingFeeVnd)}
+                  </Text>
+                </View>
+
+                <View style={styles.orderFooter}>
+                  <View>
+                    <Text style={styles.totalLabel}>Tổng đơn con</Text>
+                    <Text style={styles.totalAmount}>
+                      {formatVND(order.totalVnd)}
+                    </Text>
                   </View>
-                </Pressable>
-              );
-            })
-          )}
-        </ScrollView>
+                  <View style={styles.detailBtn}>
+                    <Text style={styles.detailBtnText}>Xử lý đơn</Text>
+                    <MaterialIcons
+                      name="chevron-right"
+                      size={18}
+                      color={colors.primary}
+                    />
+                  </View>
+                </View>
+              </Pressable>
+            );
+          }}
+        />
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.surfaceContainerLow },
+  container: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
+    paddingHorizontal: spacing.gutter,
+    paddingVertical: 11,
     backgroundColor: colors.panel,
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
   },
-  refreshIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.greenSoft,
+  headerTitle: {
+    fontFamily: serifFont,
+    fontSize: 20,
+    color: colors.dark,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  headerIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.bg,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -217,69 +344,141 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: colors.panel,
-    marginHorizontal: spacing.md,
-    marginTop: 10,
-    paddingHorizontal: 12,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.line,
+    paddingHorizontal: spacing.gutter,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
     gap: 8,
   },
-  searchInput: { flex: 1, paddingVertical: 10, fontSize: fontSize.sm, color: colors.onSurface },
-  tabScroll: { maxHeight: 48, marginTop: 8 },
-  tabContent: { paddingHorizontal: spacing.md, gap: 8, alignItems: "center" },
-  tabPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: colors.panel,
+  searchInput: {
+    flex: 1,
+    minHeight: 40,
+    backgroundColor: colors.bg,
+    borderRadius: borderRadius.md,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.inputBorder,
+    paddingHorizontal: 12,
+    fontSize: fontSize["body-md"],
+    color: colors.onSurface,
   },
-  tabPillActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  tabText: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: colors.onSurfaceVariant },
-  tabTextActive: { color: colors.onPrimary },
-  centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: spacing.lg, gap: 12 },
-  errorText: { fontSize: fontSize.sm, color: colors.error, textAlign: "center" },
+  tabBarWrap: {
+    backgroundColor: colors.panel,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  tabContent: { paddingHorizontal: spacing.gutter, gap: 18 },
+  tabItem: {
+    paddingVertical: 12,
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
+  },
+  tabItemActive: { borderBottomColor: colors.green },
+  tabLabelRow: { flexDirection: "row", alignItems: "center", gap: 5 },
+  tabText: {
+    fontSize: fontSize["label-md"],
+    fontWeight: fontWeight.semibold,
+    color: colors.muted,
+  },
+  tabTextActive: {
+    color: colors.green,
+    fontWeight: fontWeight.extrabold,
+  },
+  tabBadge: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: colors.surfaceContainer,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 5,
+  },
+  tabBadgeActive: { backgroundColor: colors.green },
+  tabBadgeUrgent: { backgroundColor: colors.amber },
+  tabBadgeText: {
+    fontSize: 10,
+    fontWeight: fontWeight.bold,
+    color: colors.textSecondary,
+  },
+  centerBox: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: spacing.lg,
+    gap: 12,
+  },
+  errorText: {
+    fontSize: fontSize["body-sm"],
+    color: colors.error,
+    textAlign: "center",
+  },
   retryBtn: {
+    minHeight: 44,
     backgroundColor: colors.primary,
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: borderRadius.md,
+    justifyContent: "center",
   },
-  retryText: { color: colors.onPrimary, fontWeight: fontWeight.bold, fontSize: fontSize.sm },
-  listContent: { padding: spacing.md, gap: 12, paddingBottom: 30 },
+  retryText: {
+    color: colors.onPrimary,
+    fontWeight: fontWeight.bold,
+    fontSize: fontSize["label-lg"],
+  },
+  listContent: { padding: spacing.gutter, gap: 12 },
   orderCard: {
     backgroundColor: colors.panel,
     borderRadius: borderRadius.lg,
-    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 14,
     gap: 10,
-    ...shadows.sm,
   },
-  orderTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
-  orderCode: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.onSurface },
-  statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  statusBadgeText: { fontSize: 11, fontWeight: fontWeight.bold },
+  orderTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+  },
+  orderCode: {
+    fontSize: fontSize["title-sm"],
+    fontWeight: fontWeight.bold,
+    color: colors.onSurface,
+  },
+  statusBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: borderRadius.full,
+  },
+  statusBadgeText: { fontSize: fontSize["label-sm"], fontWeight: fontWeight.bold },
   orderBody: {
     borderTopWidth: 1,
     borderBottomWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.borderLight,
     paddingVertical: 8,
     gap: 4,
   },
-  itemName: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: colors.onSurface },
-  itemSub: { fontSize: 11, color: colors.onSurfaceVariant },
-  orderFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  totalLabel: { fontSize: 11, color: colors.onSurfaceVariant },
-  totalAmount: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.primary },
-  detailBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    backgroundColor: colors.greenSoft,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: borderRadius.md,
+  itemName: {
+    fontSize: fontSize["body-sm"],
+    fontWeight: fontWeight.semibold,
+    color: colors.onSurface,
   },
-  detailBtnText: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, color: colors.primary },
+  itemSub: { fontSize: fontSize["label-sm"], color: colors.onSurfaceVariant, ...tabularNums },
+  orderFooter: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  totalLabel: { fontSize: fontSize["label-sm"], color: colors.onSurfaceVariant },
+  totalAmount: {
+    fontSize: 16,
+    fontWeight: fontWeight.extrabold,
+    color: colors.primary,
+    ...tabularNums,
+  },
+  detailBtn: { flexDirection: "row", alignItems: "center", gap: 2 },
+  detailBtnText: {
+    fontSize: fontSize["label-md"],
+    fontWeight: fontWeight.bold,
+    color: colors.primary,
+  },
 });

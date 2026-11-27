@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -8,12 +8,12 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
-import { colors, fontWeight, spacing, borderRadius, serifFont } from "@/theme";
-import { KaggriBrand } from "@/components/Header";
+import { colors, fontWeight, spacing, borderRadius, serifFont, tabularNums } from "@/theme";
 import { StatusBadge } from "@/components/StatusBadge";
 import { productService, vendorService } from "@/services";
 import { resolveImageSource } from "@/services/api";
@@ -26,6 +26,9 @@ import type { Product, Vendor } from "@/types";
 export default function ProductDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
+  const galleryWidth = Math.max(280, screenWidth - spacing.gutter * 2);
+  const galleryRef = useRef<any>(null);
   const { id } = useLocalSearchParams<{ id?: string }>();
   const [product, setProduct] = useState<Product | null>(null);
   const [vendor, setVendor] = useState<Vendor | null>(null);
@@ -33,6 +36,7 @@ export default function ProductDetailScreen() {
   const [qty, setQty] = useState(50);
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const [toastMsg, setToastMsg] = useState("");
 
   const addToCart = useCartStore((s) => s.add);
   const setPendingAdd = useCartStore((s) => s.setPendingAdd);
@@ -124,7 +128,8 @@ export default function ProductDetailScreen() {
     }
     try {
       await addToCart(p, v, qty);
-      Alert.alert("Đã thêm vào giỏ hàng", `Đã thêm ${qty} ${p.unit} ${p.name} vào giỏ hàng B2B.`);
+      setToastMsg(`Đã thêm ${qty} ${p.unit} vào giỏ hàng`);
+      setTimeout(() => setToastMsg(""), 3000);
     } catch (err) {
       Alert.alert(
         "Không thể thêm vào giỏ hàng",
@@ -155,36 +160,99 @@ export default function ProductDetailScreen() {
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Site Header matching Kaggri-Trade */}
+      {/* Sub-screen App Bar (Mobile Native Pattern) */}
       <View style={styles.siteHeader}>
-        <KaggriBrand compact />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Pressable
-            onPress={() => router.push("/buyer/cart")}
-            style={styles.headerIconBtn}
-          >
-            <MaterialIcons name="shopping-bag" size={18} color={colors.dark} />
-            {cartCount > 0 && (
-              <View style={styles.cartBadge}>
-                <Text style={styles.cartBadgeText}>{cartCount}</Text>
-              </View>
-            )}
-          </Pressable>
-        </View>
+        <Pressable
+          onPress={() => router.back()}
+          style={styles.headerIconBtn}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại"
+        >
+          <MaterialIcons name="arrow-back" size={22} color={colors.dark} />
+        </Pressable>
+
+        <Text style={styles.appBarTitle} numberOfLines={1} accessibilityRole="header">
+          Chi tiết nông sản
+        </Text>
+
+        <Pressable
+          onPress={() => router.push("/buyer/cart")}
+          style={styles.headerIconBtn}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel={
+            cartCount > 0 ? `Giỏ hàng, ${cartCount} sản phẩm` : "Giỏ hàng"
+          }
+        >
+          <MaterialIcons name="shopping-bag" size={20} color={colors.dark} />
+          {cartCount > 0 && (
+            <View style={styles.cartBadge}>
+              <Text style={styles.cartBadgeText}>{cartCount}</Text>
+            </View>
+          )}
+        </Pressable>
       </View>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 140 }]}
       >
-        {/* Back link matching .link-back in Kaggri-Trade */}
-        <Pressable onPress={() => router.back()} style={styles.linkBack} hitSlop={8}>
-          <Text style={styles.linkBackText}>← Tất cả nông sản</Text>
-        </Pressable>
 
-        {/* Detail Image matching .detail-image & .thumbnails */}
+        {/* Swipeable Product Gallery */}
         <View style={styles.detailImage}>
-          {hasValidMainImage && activeImageSource ? (
+          {p.images && p.images.length > 0 ? (
+            <>
+              <ScrollView
+                ref={galleryRef}
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                onMomentumScrollEnd={(e) => {
+                  const nextIdx = Math.round(
+                    e.nativeEvent.contentOffset.x / galleryWidth
+                  );
+                  if (nextIdx >= 0 && nextIdx < (p.images?.length ?? 0)) {
+                    setSelectedImageIdx(nextIdx);
+                  }
+                }}
+              >
+                {p.images.map((img, idx) => {
+                  const imgSrc = resolveImageSource(img.src);
+                  return (
+                    <View
+                      key={img.id || idx}
+                      style={[styles.gallerySlide, { width: galleryWidth }]}
+                    >
+                      {imgSrc && !brokenImages[img.id] ? (
+                        <Image
+                          source={imgSrc}
+                          style={styles.detailPhoto}
+                          resizeMode="cover"
+                          onError={() =>
+                            setBrokenImages((prev) => ({ ...prev, [img.id]: true }))
+                          }
+                        />
+                      ) : (
+                        <View style={styles.detailPlaceholder}>
+                          <Text style={styles.detailEmoji}>
+                            {img.icon || p.image || "🌾"}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+              </ScrollView>
+              {p.images.length > 1 && (
+                <View style={styles.galleryCounter}>
+                  <Text style={styles.galleryCounterText}>
+                    {selectedImageIdx + 1}/{p.images.length}
+                  </Text>
+                </View>
+              )}
+            </>
+          ) : hasValidMainImage && activeImageSource ? (
             <Image
               source={activeImageSource}
               style={styles.detailPhoto}
@@ -207,7 +275,13 @@ export default function ProductDetailScreen() {
               return (
                 <Pressable
                   key={img.id || idx}
-                  onPress={() => setSelectedImageIdx(idx)}
+                  onPress={() => {
+                    setSelectedImageIdx(idx);
+                    galleryRef.current?.scrollTo({
+                      x: idx * galleryWidth,
+                      animated: true,
+                    });
+                  }}
                   style={[styles.thumbItem, idx === selectedImageIdx && styles.thumbItemActive]}
                 >
                   {thumbSource && !brokenImages[img.id] ? (
@@ -388,6 +462,21 @@ export default function ProductDetailScreen() {
         </View>
       </ScrollView>
 
+      {toastMsg ? (
+        <View
+          style={[styles.snackbar, { bottom: Math.max(insets.bottom, 10) + 72 }]}
+          accessibilityLiveRegion="polite"
+        >
+          <MaterialIcons name="check-circle" size={18} color={colors.white} />
+          <Text style={styles.snackbarText} numberOfLines={1}>
+            {toastMsg}
+          </Text>
+          <Pressable onPress={() => router.push("/buyer/cart")} hitSlop={6}>
+            <Text style={styles.snackbarAction}>Xem giỏ</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {/* Bottom Sticky Purchase Bar styled in Kaggri-Trade palette */}
       <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
         <View style={styles.bottomPriceCol}>
@@ -432,14 +521,45 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.line,
   },
   headerIconBtn: {
-    width: 34,
-    height: 34,
+    width: 40,
+    height: 40,
     borderRadius: borderRadius.md,
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.bg,
     alignItems: "center",
     justifyContent: "center",
+  },
+  appBarTitle: {
+    flex: 1,
+    textAlign: "center",
+    fontFamily: serifFont,
+    fontSize: 17,
+    color: colors.dark,
+    marginHorizontal: 8,
+  },
+  snackbar: {
+    position: "absolute",
+    left: spacing.gutter,
+    right: spacing.gutter,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: colors.dark,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: borderRadius.md,
+  },
+  snackbarText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: fontWeight.semibold,
+    color: colors.white,
+  },
+  snackbarAction: {
+    fontSize: 13,
+    fontWeight: fontWeight.extrabold,
+    color: colors.primaryFixedDim,
   },
   cartBadge: {
     position: "absolute",
@@ -800,5 +920,25 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: fontWeight.bold,
     color: colors.white,
+  },
+  gallerySlide: {
+    height: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  galleryCounter: {
+    position: "absolute",
+    bottom: 10,
+    right: 10,
+    backgroundColor: "rgba(23, 61, 44, 0.72)",
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: borderRadius.full,
+  },
+  galleryCounterText: {
+    fontSize: 11,
+    fontWeight: fontWeight.bold,
+    color: colors.white,
+    ...tabularNums,
   },
 });

@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
 import { WebView, type WebViewNavigation } from "react-native-webview";
-import { colors, fontSize, fontWeight, spacing, borderRadius, shadows } from "@/theme";
+import { colors, fontSize, fontWeight, spacing, borderRadius, shadows, tabularNums } from "@/theme";
 import { useCheckoutStore } from "@/stores/checkout-store";
 import { orderService, paymentService } from "@/services";
 import type { KaggriOrderPayment, KaggriParentOrder } from "@/services/api";
@@ -193,9 +193,17 @@ export default function PaymentScreen() {
         if (status.status === "PAID") {
           router.replace(`/buyer/order-success?orderId=${orderId}`);
         } else {
+          const statusLabel =
+            status.status === "PENDING"
+              ? "Đang chờ xác nhận"
+              : status.status === "FAILED"
+              ? "Thanh toán thất bại"
+              : status.status === "EXPIRED"
+              ? "Đã hết hạn"
+              : status.status;
           Alert.alert(
             "Đang cập nhật giao dịch",
-            `Trạng thái hiện tại: ${status.status}. Vui lòng bấm Kiểm tra trạng thái sau vài giây.`
+            `Trạng thái hiện tại: ${statusLabel}. Vui lòng bấm Kiểm tra trạng thái sau vài giây.`
           );
         }
       } catch {
@@ -408,7 +416,7 @@ const styles = StyleSheet.create({
     ...shadows.sm,
   },
   orderCodeLabel: { fontSize: fontSize.xs, color: colors.onSurfaceVariant, fontWeight: fontWeight.semibold },
-  amountValue: { fontSize: 28, fontWeight: fontWeight.bold, color: colors.primary },
+  amountValue: { fontSize: 28, fontWeight: fontWeight.bold, color: colors.primary, ...tabularNums },
   timerBadge: {
     flexDirection: "row",
     alignItems: "center",
@@ -418,7 +426,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 999,
   },
-  timerText: { fontSize: fontSize.xs, color: colors.secondary, fontWeight: fontWeight.semibold },
+  timerText: { fontSize: fontSize.xs, color: colors.secondary, fontWeight: fontWeight.semibold, ...tabularNums },
   card: {
     backgroundColor: colors.panel,
     borderRadius: borderRadius.lg,

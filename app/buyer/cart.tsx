@@ -13,7 +13,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
-import { colors, fontSize, fontWeight, spacing, borderRadius, shadows } from "@/theme";
+import { colors, fontSize, fontWeight, spacing, borderRadius, shadows, tabularNums } from "@/theme";
 import { EmptyState } from "@/components/EmptyState";
 import { useCartStore } from "@/stores/cart-store";
 import { useCheckoutStore } from "@/stores/checkout-store";
@@ -127,8 +127,14 @@ export default function CartScreen() {
   if (items.length === 0) {
     return (
       <View style={styles.emptyContainer}>
-        <View style={styles.emptyTopBar}>
-          <Pressable onPress={() => router.back()} style={styles.iconBtn} hitSlop={6}>
+        <View style={[styles.emptyTopBar, { paddingTop: Math.max(insets.top + 8, 12) }]}>
+          <Pressable
+            onPress={() => router.back()}
+            style={styles.iconBtn}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+          >
             <MaterialIcons name="arrow-back" size={20} color={colors.onSurface} />
           </Pressable>
           <Text style={styles.emptyTopTitle}>Giỏ hàng</Text>
@@ -181,7 +187,7 @@ export default function CartScreen() {
 
       {/* B2B Banner */}
       <View style={styles.b2bBanner}>
-        <MaterialIcons name="verified-user" size={16} color={colors.tertiaryFixed} style={{ fontVariationSettings: "'FILL' 1" } as any} />
+        <MaterialIcons name="verified-user" size={16} color={colors.tertiaryFixed} />
         <Text style={styles.b2bText}>THANH TOÁN TRƯỚC 100% • KHÔNG COD</Text>
         <Text style={styles.b2bContract}>Bảo hộ Escrow</Text>
       </View>
@@ -199,15 +205,32 @@ export default function CartScreen() {
           <RefreshControl refreshing={loading} onRefresh={fetchCart} tintColor={colors.primary} />
         }
       >
-        {Object.entries(groups).map(([vendorId, vendorItems]) => (
+        {Object.entries(groups).map(([vendorId, vendorItems]) => {
+          const allGroupSelected = vendorItems.every((i) =>
+            selectedItems.has(i.productId)
+          );
+          const toggleGroup = () => {
+            setSelectedItems((prev) => {
+              const next = new Set(prev);
+              if (allGroupSelected) {
+                vendorItems.forEach((i) => next.delete(i.productId));
+              } else {
+                vendorItems.forEach((i) => next.add(i.productId));
+              }
+              return next;
+            });
+          };
+          return (
           <View key={vendorId} style={styles.vendorCard}>
             <View style={styles.vendorHeader}>
               <View style={styles.vendorLeft}>
                 <Pressable
-                  style={[styles.checkbox, selectedItems.has(vendorItems[0].productId) && styles.checkboxActive]}
-                  onPress={() => vendorItems.forEach((i) => toggleItem(i.productId))}
+                  style={[styles.checkbox, allGroupSelected && styles.checkboxActive]}
+                  onPress={toggleGroup}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: allGroupSelected }}
                 >
-                  {selectedItems.has(vendorItems[0].productId) && (
+                  {allGroupSelected && (
                     <MaterialIcons name="check" size={12} color={colors.onPrimary} />
                   )}
                 </Pressable>
@@ -215,13 +238,11 @@ export default function CartScreen() {
                 <Text style={styles.vendorName} numberOfLines={1}>
                   {vendorItems[0].vendorName}
                 </Text>
-                <MaterialIcons name="check-circle" size={14} color={colors.primaryContainer} style={{ fontVariationSettings: "'FILL' 1" } as any} />
+                <MaterialIcons name="check-circle" size={14} color={colors.primaryContainer} />
               </View>
               <View style={styles.locationPill}>
-                <MaterialIcons name="location-on" size={12} color={colors.onSurfaceVariant} />
-                <Text style={styles.locationText}>
-                  {vendorItems[0].vendorName.includes("Đà Lạt") ? "Lâm Đồng" : "Sóc Trăng"}
-                </Text>
+                <MaterialIcons name="verified" size={12} color={colors.green} />
+                <Text style={styles.locationText}>Đã xác minh</Text>
               </View>
             </View>
 
@@ -308,7 +329,8 @@ export default function CartScreen() {
               })}
             </View>
           </View>
-        ))}
+          );
+        })}
 
         {/* Logistics Banner */}
         <View style={styles.logisticsBanner}>

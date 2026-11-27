@@ -7,12 +7,14 @@ import {
   Pressable,
   Alert,
   Image,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialIcons } from "@expo/vector-icons";
 import { colors, fontSize, fontWeight, spacing, borderRadius, serifFont } from "@/theme";
-import { KaggriBrand } from "@/components/Header";
+import { Header } from "@/components/Header";
 import { Input } from "@/components/Input";
 import { StatusBadge } from "@/components/StatusBadge";
 import { productService, vendorProductService } from "@/services";
@@ -45,21 +47,25 @@ export default function VendorProductEditScreen() {
   const [name, setName] = useState(id ? "Cà chua Beef Đà Lạt VietGAP" : "");
   const [categoryId, setCategoryId] = useState("rau-cu");
   const [saleUnit, setSaleUnit] = useState("KG");
-  const [unitPriceVnd, setUnitPriceVnd] = useState("45000");
-  const [minimumOrderQuantity, setMinimumOrderQuantity] = useState("50");
-  const [originProvince, setOriginProvince] = useState("Lâm Đồng");
-  const [originDistrict, setOriginDistrict] = useState("Đà Lạt");
-  const [variety, setVariety] = useState("Beef Hà Lan");
-  const [grade, setGrade] = useState("Loại 1 (4-5 quả/kg)");
-  const [packagingDescription, setPackagingDescription] = useState("Thùng carton 10kg có lót khay");
-  const [storageCondition, setStorageCondition] = useState("Kho mát 8 - 12°C");
-  const [shelfLifeDays, setShelfLifeDays] = useState("10");
+  const [unitPriceVnd, setUnitPriceVnd] = useState(id ? "45000" : "");
+  const [minimumOrderQuantity, setMinimumOrderQuantity] = useState(id ? "50" : "10");
+  const [originProvince, setOriginProvince] = useState(id ? "Lâm Đồng" : "");
+  const [originDistrict, setOriginDistrict] = useState(id ? "Đà Lạt" : "");
+  const [variety, setVariety] = useState(id ? "Beef Hà Lan" : "");
+  const [grade, setGrade] = useState(id ? "Loại 1 (4-5 quả/kg)" : "");
+  const [packagingDescription, setPackagingDescription] = useState(
+    id ? "Thùng carton 10kg có lót khay" : ""
+  );
+  const [storageCondition, setStorageCondition] = useState(id ? "Kho mát 8 - 12°C" : "");
+  const [shelfLifeDays, setShelfLifeDays] = useState(id ? "10" : "");
   const [description, setDescription] = useState(
-    "Cà chua Beef trồng nhà kính công nghệ cao tại Đà Lạt, thu hoạch chín cây buổi sáng, thịt dày, ít hạt, đạt tiêu chuẩn VietGAP."
+    id
+      ? "Cà chua Beef trồng nhà kính công nghệ cao tại Đà Lạt, thu hoạch chín cây buổi sáng, thịt dày, ít hạt, đạt tiêu chuẩn VietGAP."
+      : ""
   );
 
-  const [reviewStatus, setReviewStatus] = useState<string>("APPROVED");
-  const [visibilityStatus, setVisibilityStatus] = useState<string>("ACTIVE");
+  const [reviewStatus, setReviewStatus] = useState<string>(id ? "APPROVED" : "DRAFT");
+  const [visibilityStatus, setVisibilityStatus] = useState<string>(id ? "ACTIVE" : "HIDDEN");
   const [revisions, setRevisions] = useState<KaggriRevision[]>([]);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState("");
@@ -204,24 +210,29 @@ export default function VendorProductEditScreen() {
   };
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Workspace Header */}
-      <View style={styles.topHeader}>
-        <KaggriBrand compact />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <StatusBadge status={reviewStatus} />
-          <StatusBadge status={visibilityStatus} />
-        </View>
-      </View>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
+      <Header
+        eyebrow="CHI TIẾT SẢN PHẨM"
+        title={id ? "Chỉnh sửa sản phẩm" : "Tạo sản phẩm mới"}
+        leftIcon="arrow-back"
+        onLeftPress={() => router.back()}
+      />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: insets.bottom + 110 },
+        ]}
       >
-        {/* Back link matching .link-back in Kaggri-Trade */}
-        <Pressable onPress={() => router.back()} style={styles.linkBack} hitSlop={8}>
-          <Text style={styles.linkBackText}>← Sản phẩm của tôi</Text>
-        </Pressable>
+        <View style={styles.statusRow}>
+          <StatusBadge status={reviewStatus} />
+          <StatusBadge status={visibilityStatus} />
+        </View>
 
         {/* Title matching ProductEditor in Kaggri-Trade */}
         <View style={styles.titleBlock}>
@@ -508,7 +519,21 @@ export default function VendorProductEditScreen() {
           ))}
         </View>
       </ScrollView>
-    </View>
+
+      <View
+        style={[
+          styles.stickyBottomBar,
+          { paddingBottom: Math.max(insets.bottom, 10) },
+        ]}
+      >
+        <Pressable onPress={handleSaveProduct} style={styles.stickySecondaryBtn}>
+          <Text style={styles.secondaryBtnText}>Lưu thay đổi</Text>
+        </Pressable>
+        <Pressable onPress={handleSubmitReview} style={styles.stickyPrimaryBtn}>
+          <Text style={styles.primaryBtnText}>Gửi duyệt</Text>
+        </Pressable>
+      </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -516,6 +541,38 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.bg,
+  },
+  statusRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  stickyBottomBar: {
+    flexDirection: "row",
+    gap: 10,
+    paddingHorizontal: spacing.gutter,
+    paddingTop: 10,
+    backgroundColor: colors.panel,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+  },
+  stickySecondaryBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.inputBorder,
+    backgroundColor: colors.panel,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stickyPrimaryBtn: {
+    flex: 1.2,
+    minHeight: 44,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.green,
+    alignItems: "center",
+    justifyContent: "center",
   },
   topHeader: {
     flexDirection: "row",

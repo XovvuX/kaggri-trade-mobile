@@ -7,6 +7,8 @@ import {
   Pressable,
   Modal,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -203,7 +205,10 @@ export default function VendorSubscriptionsScreen() {
         animationType="slide"
         onRequestClose={() => setCounterModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
           <View style={styles.modalCard}>
             <View style={styles.cardHeader}>
               <Text style={styles.modalTitle}>Đề xuất lại đơn giá</Text>
@@ -227,7 +232,7 @@ export default function VendorSubscriptionsScreen() {
               <Text style={styles.acceptBtnText}>Gửi đề xuất lại</Text>
             </Pressable>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );

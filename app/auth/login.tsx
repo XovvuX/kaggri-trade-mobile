@@ -113,44 +113,32 @@ export default function LoginScreen() {
         style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 24 }}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
-        {/* Top Story Panel matching .auth-story in Kaggri-Trade */}
-        <View style={[styles.authStory, { paddingTop: insets.top + 16 }]}>
-          <KaggriBrand />
-
-          <View style={styles.storyContent}>
-            <Text style={styles.storyEyebrow}>NÔNG SẢN VIỆT · CHỌN LỌC TỪ VÙNG TRỒNG</Text>
-            <Text style={styles.storyTitle}>
-              Kết nối nguồn tốt.{"\n"}
-              <Text style={styles.storyTitleItalic}>Gieo trồng niềm tin.</Text>
-            </Text>
-            <Text style={styles.storyDesc}>
-              Kaggri đồng hành cùng nhà vườn, hợp tác xã và đối tác thu mua trên hành trình đưa nông sản Việt đi xa hơn.
-            </Text>
+        {/* Compact Mobile Auth Header */}
+        <View style={[styles.authStory, { paddingTop: insets.top + 12 }]}>
+          <View style={styles.authTopBar}>
+            <Pressable
+              onPress={() =>
+                router.canGoBack() ? router.back() : router.replace("/(buyer)")
+              }
+              style={styles.backIconBtn}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel="Quay lại"
+            >
+              <MaterialIcons name="arrow-back" size={20} color={colors.dark} />
+            </Pressable>
+            <KaggriBrand compact />
+            <View style={{ width: 38 }} />
           </View>
-
-          <View style={styles.storyQuotes}>
-            <View style={styles.quoteLine}>
-              <MaterialIcons name="eco" size={14} color="#4d6f46" />
-              <Text style={styles.quoteText}>Nguồn hàng rõ vùng trồng, rõ tiêu chuẩn</Text>
-            </View>
-            <View style={styles.quoteLine}>
-              <MaterialIcons name="verified-user" size={14} color="#4d6f46" />
-              <Text style={styles.quoteText}>Nhà cung cấp được xác minh cùng Kaggri</Text>
-            </View>
-          </View>
+          <Text style={styles.storyDescCompact}>
+            Nông sản chọn lọc từ nhà vườn & hợp tác xã uy tín.
+          </Text>
         </View>
 
-        {/* Form Panel matching .auth-form in Kaggri-Trade */}
+        {/* Form Panel */}
         <View style={styles.authForm}>
-          <Pressable
-            onPress={() => router.push("/(buyer)")}
-            style={styles.backToCatalog}
-            hitSlop={6}
-          >
-            <Text style={styles.backToCatalogText}>← Trở về khám phá</Text>
-          </Pressable>
-
           <Text style={styles.formEyebrow}>CHÀO MỪNG ĐẾN KAGGRI</Text>
           <Text style={styles.formTitle}>Đăng nhập</Text>
           <Text style={styles.formLead}>
@@ -173,7 +161,11 @@ export default function LoginScreen() {
               placeholder="ban@doanhnghiep.vn hoặc 0912345678"
               value={phone}
               onChangeText={setPhone}
+              keyboardType="email-address"
               autoCapitalize="none"
+              autoComplete="email"
+              textContentType="emailAddress"
+              returnKeyType="next"
             />
 
             <Input
@@ -182,8 +174,17 @@ export default function LoginScreen() {
               secureTextEntry={!showPass}
               value={password}
               onChangeText={setPassword}
+              autoComplete="password"
+              textContentType="password"
+              returnKeyType="done"
+              onSubmitEditing={handleLogin}
               rightElement={
-                <Pressable onPress={() => setShowPass(!showPass)} hitSlop={8}>
+                <Pressable
+                  onPress={() => setShowPass(!showPass)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={showPass ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                >
                   <MaterialIcons
                     name={showPass ? "visibility" : "visibility-off"}
                     size={18}
@@ -247,11 +248,29 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   authStory: {
     backgroundColor: "#e9eedf",
-    paddingHorizontal: 22,
-    paddingBottom: 22,
-    borderBottomWidth: 1,
-    borderBottomColor: "#dce4d2",
-    gap: 18,
+    paddingHorizontal: 20,
+    paddingBottom: 14,
+    gap: 8,
+  },
+  authTopBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  backIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.panel,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  storyDescCompact: {
+    fontSize: fontSize["body-sm"],
+    color: colors.textSecondary,
+    textAlign: "center",
   },
   storyContent: {
     gap: 8,

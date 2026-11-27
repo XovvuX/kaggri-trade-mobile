@@ -1,7 +1,14 @@
-import React from "react";
-import { View, Text, TextInput, StyleSheet, ViewStyle, TextInputProps } from "react-native";
+import React, { useState } from "react";
+import {
+  StyleSheet,
+  Text,
+  TextInput,
+  TextInputProps,
+  View,
+  ViewStyle,
+} from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
-import { colors, fontSize, fontWeight, borderRadius } from "@/theme";
+import { borderRadius, colors, fontSize, fontWeight } from "@/theme";
 
 type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
 
@@ -12,6 +19,7 @@ type Props = TextInputProps & {
   rightElement?: React.ReactNode;
   containerStyle?: ViewStyle;
   hint?: string;
+  error?: string;
 };
 
 export function Input({
@@ -21,9 +29,14 @@ export function Input({
   rightElement,
   containerStyle,
   hint,
+  error,
   style,
+  onFocus,
+  onBlur,
   ...rest
 }: Props) {
+  const [focused, setFocused] = useState(false);
+
   return (
     <View style={containerStyle}>
       {label && (
@@ -36,21 +49,32 @@ export function Input({
         {icon && (
           <MaterialIcons
             name={icon}
-            size={16}
-            color="#8a9387"
+            size={18}
+            color={error ? colors.danger : focused ? colors.green : colors.muted}
             style={styles.leftIcon}
           />
         )}
         <TextInput
-          placeholderTextColor="#9aa297"
+          placeholderTextColor={colors.muted}
+          accessibilityLabel={rest.accessibilityLabel ?? label}
+          onFocus={(e) => {
+            setFocused(true);
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            onBlur?.(e);
+          }}
           style={[
             styles.input,
-            icon && { paddingLeft: 34 },
+            focused && styles.inputFocused,
+            Boolean(error) && styles.inputError,
+            icon && { paddingLeft: 38 },
             rightElement ? { paddingRight: 44 } : undefined,
             rest.multiline && {
-              minHeight: 84,
+              minHeight: 88,
               textAlignVertical: "top",
-              paddingTop: 10,
+              paddingTop: 12,
             },
             style,
           ]}
@@ -58,16 +82,23 @@ export function Input({
         />
         {rightElement && <View style={styles.rightEl}>{rightElement}</View>}
       </View>
-      {hint && <Text style={styles.hint}>{hint}</Text>}
+      {error ? (
+        <View style={styles.errorRow} accessibilityLiveRegion="polite">
+          <MaterialIcons name="error-outline" size={14} color={colors.danger} />
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
+      ) : (
+        hint && <Text style={styles.hint}>{hint}</Text>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   label: {
-    fontSize: 11,
+    fontSize: fontSize["label-md"],
     fontWeight: fontWeight.bold,
-    color: "#516153",
+    color: colors.textSecondary,
     marginBottom: 6,
   },
   inputRow: {
@@ -76,26 +107,46 @@ const styles = StyleSheet.create({
   },
   leftIcon: {
     position: "absolute",
-    left: 11,
+    left: 12,
     zIndex: 1,
   },
   input: {
+    minHeight: 48,
     backgroundColor: colors.panel,
     borderRadius: borderRadius.md,
     borderWidth: 1,
     borderColor: colors.inputBorder,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     fontSize: fontSize["body-md"],
     color: colors.text,
   },
+  inputFocused: {
+    borderWidth: 1.5,
+    borderColor: colors.green,
+  },
+  inputError: {
+    borderWidth: 1.5,
+    borderColor: colors.danger,
+  },
   rightEl: {
     position: "absolute",
-    right: 11,
+    right: 12,
   },
   hint: {
-    fontSize: 11,
+    fontSize: fontSize["body-sm"],
     color: colors.muted,
     marginTop: 4,
+  },
+  errorRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 4,
+  },
+  errorText: {
+    flex: 1,
+    fontSize: fontSize["body-sm"],
+    color: colors.danger,
   },
 });

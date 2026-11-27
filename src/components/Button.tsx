@@ -1,7 +1,14 @@
 import React from "react";
-import { Pressable, Text, StyleSheet, ViewStyle, TextStyle } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextStyle,
+  ViewStyle,
+} from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
-import { colors, fontSize, fontWeight, borderRadius } from "@/theme";
+import { borderRadius, colors, fontWeight } from "@/theme";
 
 type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
 
@@ -13,7 +20,9 @@ type Props = {
   icon?: IconName;
   iconRight?: IconName;
   disabled?: boolean;
+  loading?: boolean;
   fullWidth?: boolean;
+  accessibilityLabel?: string;
   style?: ViewStyle;
   textStyle?: TextStyle;
 };
@@ -26,7 +35,9 @@ export function Button({
   icon,
   iconRight,
   disabled,
+  loading,
   fullWidth,
+  accessibilityLabel,
   style,
   textStyle,
 }: Props) {
@@ -46,49 +57,71 @@ export function Button({
   };
   const borderMap: Record<string, string | undefined> = {
     primary: colors.green,
-    secondary: "#d8ded3",
-    outline: "#d8ded3",
-    danger: "#ebcfc6",
+    secondary: colors.inputBorder,
+    outline: colors.inputBorder,
+    danger: colors.errorContainer,
     ghost: undefined,
   };
 
-  const heights = { sm: 34, md: 40, lg: 44 };
-  const paddings = { sm: 12, md: 15, lg: 18 };
-  const fontSizes = { sm: 11, md: 12, lg: 13 };
-  const iconSizes = { sm: 14, md: 16, lg: 17 };
+  const heights = { sm: 38, md: 44, lg: 48 };
+  const paddings = { sm: 12, md: 16, lg: 20 };
+  const fontSizes = { sm: 12, md: 14, lg: 15 };
+  const iconSizes = { sm: 16, md: 18, lg: 18 };
 
   const borderColor = borderMap[variant];
+  const isDisabled = Boolean(disabled || loading);
 
   return (
     <Pressable
       onPress={onPress}
-      disabled={disabled}
+      disabled={isDisabled}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityState={{ disabled: isDisabled, busy: Boolean(loading) }}
+      android_ripple={{ color: "rgba(0,0,0,0.08)" }}
+      hitSlop={size === "sm" ? { top: 4, bottom: 4 } : undefined}
       style={({ pressed }) => [
         styles.base,
         {
           backgroundColor: bgMap[variant],
-          height: heights[size],
+          minHeight: heights[size],
           paddingHorizontal: paddings[size],
-          opacity: disabled ? 0.5 : pressed ? 0.88 : 1,
+          opacity: isDisabled ? 0.5 : pressed ? 0.88 : 1,
           borderWidth: borderColor ? 1 : 0,
-          borderColor: borderColor,
+          borderColor,
         },
         fullWidth && { width: "100%" },
         style,
       ]}
     >
-      {icon && <MaterialIcons name={icon} size={iconSizes[size]} color={textColorMap[variant]} />}
-      <Text
-        style={[
-          styles.label,
-          { color: textColorMap[variant], fontSize: fontSizes[size] },
-          textStyle,
-        ]}
-      >
-        {title}
-      </Text>
-      {iconRight && (
-        <MaterialIcons name={iconRight} size={iconSizes[size]} color={textColorMap[variant]} />
+      {loading ? (
+        <ActivityIndicator size="small" color={textColorMap[variant]} />
+      ) : (
+        <>
+          {icon && (
+            <MaterialIcons
+              name={icon}
+              size={iconSizes[size]}
+              color={textColorMap[variant]}
+            />
+          )}
+          <Text
+            style={[
+              styles.label,
+              { color: textColorMap[variant], fontSize: fontSizes[size] },
+              textStyle,
+            ]}
+          >
+            {title}
+          </Text>
+          {iconRight && (
+            <MaterialIcons
+              name={iconRight}
+              size={iconSizes[size]}
+              color={textColorMap[variant]}
+            />
+          )}
+        </>
       )}
     </Pressable>
   );
@@ -100,7 +133,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: borderRadius.md,
-    gap: 7,
+    gap: 8,
   },
   label: {
     fontWeight: fontWeight.bold,

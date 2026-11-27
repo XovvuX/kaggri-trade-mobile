@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   View,
   Text,
@@ -6,12 +6,15 @@ import {
   ScrollView,
   Pressable,
   Switch,
+  KeyboardAvoidingView,
+  Platform,
+  RefreshControl,
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialIcons } from "@expo/vector-icons";
-import { colors, fontSize, fontWeight, spacing, borderRadius, serifFont } from "@/theme";
-import { KaggriBrand } from "@/components/Header";
+import { colors, fontSize, fontWeight, spacing, borderRadius, serifFont, tabularNums } from "@/theme";
+import { Header } from "@/components/Header";
 import { Input } from "@/components/Input";
 import { StatusBadge } from "@/components/StatusBadge";
 import { vendorProductService, formatSaleUnit } from "@/services";
@@ -64,43 +67,52 @@ export default function VendorInventoryScreen() {
     },
   ]);
 
-  useEffect(() => {
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadInventory = useCallback(async () => {
     if (!id) return;
-    let mounted = true;
-    Promise.all([
+    const [prod, inv, hist] = await Promise.all([
       vendorProductService.getById(id).catch(() => null),
       vendorProductService.getInventory(id).catch(() => null),
       vendorProductService.getInventoryHistory(id).catch(() => null),
-    ]).then(([prod, inv, hist]) => {
-      if (!mounted) return;
-      if (prod) {
-        const rev = prod.revisions?.[0] || prod.publishedRevision;
-        if (rev?.name) setProductName(rev.name);
-        if (rev?.saleUnit) setUnitLabel(formatSaleUnit(rev.saleUnit));
-        setAllowPreorder(Boolean(prod.preorderEnabled));
-        if (prod.preorderLeadDays) setPreorderLeadDays(String(prod.preorderLeadDays));
-      }
-      if (inv) {
-        setOnHand(Number(inv.onHandQuantity || 0));
-        setReserved(Number(inv.reservedQuantity || 0));
-      }
-      if (hist && hist.length > 0) {
-        setHistory(
-          hist.map((h) => ({
-            id: h.id,
-            deltaQuantity: Number(h.changeQuantity),
-            reason: h.reason,
-            previousOnHandQuantity: Number(h.previousQuantity),
-            newOnHandQuantity: Number(h.newQuantity),
-            createdAt: new Date(h.createdAt).toLocaleString("vi-VN"),
-          }))
-        );
-      }
-    });
-    return () => {
-      mounted = false;
-    };
+    ]);
+    if (prod) {
+      const rev = prod.revisions?.[0] || prod.publishedRevision;
+      if (rev?.name) setProductName(rev.name);
+      if (rev?.saleUnit) setUnitLabel(formatSaleUnit(rev.saleUnit));
+      setAllowPreorder(Boolean(prod.preorderEnabled));
+      if (prod.preorderLeadDays) setPreorderLeadDays(String(prod.preorderLeadDays));
+    }
+    if (inv) {
+      setOnHand(Number(inv.onHandQuantity || 0));
+      setReserved(Number(inv.reservedQuantity || 0));
+    }
+    if (hist && hist.length > 0) {
+      setHistory(
+        hist.map((h) => ({
+          id: h.id,
+          deltaQuantity: Number(h.changeQuantity),
+          reason: h.reason,
+          previousOnHandQuantity: Number(h.previousQuantity),
+          newOnHandQuantity: Number(h.newQuantity),
+          createdAt: new Date(h.createdAt).toLocaleString("vi-VN"),
+        }))
+      );
+    }
   }, [id]);
+
+  useEffect(() => {
+    loadInventory();
+  }, [loadInventory]);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await loadInventory();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [loadInventory]);
 
   const handleAdjust = async () => {
     const delta = Number(deltaQuantity);
@@ -179,31 +191,35 @@ export default function VendorInventoryScreen() {
   };
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Workspace Header */}
-      <View style={styles.topHeader}>
-        <KaggriBrand compact />
-        <StatusBadge
-          status={available > 0 ? "IN_STOCK" : allowPreorder ? "PREORDER" : "OUT_OF_STOCK"}
-        />
-      </View>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
+      <Header
+        eyebrow="QUẢN LÝ NGUỒN HÀNG"
+        title="Tồn kho & đặt trước"
+        subtitle={`${productName} · Đơn vị: ${unitLabel}`}
+        leftIcon="arrow-back"
+        onLeftPress={() => router.back()}
+      />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={colors.green}
+            colors={[colors.green]}
+          />
+        }
       >
-        {/* Back link matching .link-back in Kaggri-Trade */}
-        <Pressable onPress={() => router.back()} style={styles.linkBack} hitSlop={8}>
-          <Text style={styles.linkBackText}>← Chi tiết sản phẩm</Text>
-        </Pressable>
-
-        {/* Title matching InventoryPage in Kaggri-Trade/fe/src/products.tsx */}
-        <View style={styles.titleBlock}>
-          <Text style={styles.eyebrow}>QUẢN LÝ NGUỒN HÀNG</Text>
-          <Text style={styles.h1}>Tồn kho & đặt trước</Text>
-          <Text style={styles.subtitle}>
-            {productName} · Đơn vị tính: {unitLabel}
-          </Text>
+        <View style={styles.statusRow}>
+          <StatusBadge
+            status={available > 0 ? "IN_STOCK" : allowPreorder ? "PREORDER" : "OUT_OF_STOCK"}
+          />
         </View>
 
         {notice ? (
@@ -241,6 +257,28 @@ export default function VendorInventoryScreen() {
         {/* Panel 1: Điều chỉnh tồn kho */}
         <View style={styles.panel}>
           <Text style={styles.panelTitle}>Điều chỉnh tồn kho</Text>
+          <View style={styles.quickDeltaRow}>
+            {[-50, 50, 100, 500].map((val) => {
+              const str = String(val);
+              const active = deltaQuantity === str;
+              return (
+                <Pressable
+                  key={val}
+                  onPress={() => setDeltaQuantity(str)}
+                  style={[styles.quickDeltaChip, active && styles.quickDeltaChipActive]}
+                >
+                  <Text
+                    style={[
+                      styles.quickDeltaText,
+                      active && styles.quickDeltaTextActive,
+                    ]}
+                  >
+                    {val > 0 ? `+${val}` : val} {unitLabel}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
           <View style={styles.formStack}>
             <Input
               label="Số lượng cộng / trừ (dùng dấu - nếu giảm)"
@@ -338,7 +376,7 @@ export default function VendorInventoryScreen() {
           ))}
         </View>
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -520,5 +558,36 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.muted,
     marginTop: 2,
+    ...tabularNums,
+  },
+  statusRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  quickDeltaRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  quickDeltaChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: borderRadius.sm,
+    borderWidth: 1,
+    borderColor: colors.inputBorder,
+    backgroundColor: colors.bg,
+  },
+  quickDeltaChipActive: {
+    borderColor: colors.green,
+    backgroundColor: colors.greenSoft,
+  },
+  quickDeltaText: {
+    fontSize: 12,
+    fontWeight: fontWeight.bold,
+    color: colors.text,
+    ...tabularNums,
+  },
+  quickDeltaTextActive: {
+    color: colors.green,
   },
 });

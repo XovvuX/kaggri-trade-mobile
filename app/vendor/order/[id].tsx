@@ -9,11 +9,21 @@ import {
   Alert,
   Modal,
   TextInput,
+  RefreshControl,
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialIcons } from "@expo/vector-icons";
-import { colors, fontSize, fontWeight, spacing, borderRadius, shadows } from "@/theme";
+import {
+  colors,
+  fontSize,
+  fontWeight,
+  spacing,
+  borderRadius,
+  shadows,
+  serifFont,
+  tabularNums,
+} from "@/theme";
 import { vendorOrderService, formatSaleUnit } from "@/services";
 import type { KaggriVendorOrder } from "@/services/api";
 import {
@@ -111,21 +121,41 @@ export default function VendorOrderDetailScreen() {
 
   const chipColor = order ? getStatusChipColor(order.status) : colors.primary;
 
+  const getVendorStepIndex = (status: string) => {
+    if (status === "COMPLETED" || status === "DELIVERED") return 3;
+    if (status === "READY_TO_SHIP" || status === "SHIPPED") return 2;
+    if (status === "PREPARING") return 1;
+    return 0;
+  };
+
+  const addDaysIsoDate = (days: number) => {
+    const d = new Date(Date.now() + days * 86400_000);
+    return d.toISOString().split("T")[0];
+  };
+
   return (
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 12) }]}>
         <Pressable
           onPress={() => (router.canGoBack() ? router.back() : router.replace("/(vendor)/orders"))}
           style={styles.iconBtn}
-          hitSlop={6}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại"
         >
-          <MaterialIcons name="arrow-back" size={22} color={colors.onPrimary} />
+          <MaterialIcons name="arrow-back" size={22} color={colors.dark} />
         </Pressable>
-        <Text style={styles.headerTitle}>
+        <Text style={styles.headerTitle} numberOfLines={1} accessibilityRole="header">
           {order ? `Đơn #${order.orderNumber}` : "Chi tiết đơn Vendor"}
         </Text>
-        <Pressable onPress={loadOrder} style={styles.iconBtn} hitSlop={6}>
-          <MaterialIcons name="refresh" size={20} color={colors.onPrimary} />
+        <Pressable
+          onPress={loadOrder}
+          style={styles.iconBtn}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Làm mới đơn hàng"
+        >
+          <MaterialIcons name="refresh" size={20} color={colors.dark} />
         </Pressable>
       </View>
 
@@ -142,8 +172,19 @@ export default function VendorOrderDetailScreen() {
         </View>
       ) : (
         <>
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-            {/* Status Card */}
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 100 }]}
+            refreshControl={
+              <RefreshControl
+                refreshing={loading}
+                onRefresh={loadOrder}
+                tintColor={colors.green}
+                colors={[colors.green]}
+              />
+            }
+          >
+            {/* Status Card + 4-step Progress */}
             <View style={styles.statusCard}>
               <View style={[styles.statusPill, { backgroundColor: `${chipColor}20` }]}>
                 <Text style={[styles.statusPillText, { color: chipColor }]}>
@@ -154,6 +195,46 @@ export default function VendorOrderDetailScreen() {
               <Text style={styles.voPrivacyNote}>
                 Thông tin cá nhân người mua được ẩn theo chính sách bảo mật nền tảng.
               </Text>
+              {order.status !== "CANCELLED" && order.status !== "REJECTED" && (
+                <View style={styles.progressRow}>
+                  {["Chờ duyệt", "Chuẩn bị", "Sẵn sàng", "Hoàn tất"].map((label, idx) => {
+                    const activeStep = getVendorStepIndex(order.status);
+                    const done = idx <= activeStep;
+                    return (
+                      <View key={label} style={styles.progressStep}>
+                        <View style={styles.progressTrackRow}>
+                          <View
+                            style={[
+                              styles.progressDot,
+                              done
+                                ? { backgroundColor: colors.green }
+                                : { backgroundColor: colors.inputBorder },
+                            ]}
+                          />
+                          {idx < 3 && (
+                            <View
+                              style={[
+                                styles.progressLine,
+                                idx < activeStep
+                                  ? { backgroundColor: colors.green }
+                                  : { backgroundColor: colors.inputBorder },
+                              ]}
+                            />
+                          )}
+                        </View>
+                        <Text
+                          style={[
+                            styles.progressLabel,
+                            done && { color: colors.dark, fontWeight: fontWeight.bold },
+                          ]}
+                        >
+                          {label}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
               {order.estimatedReadyAt ? (
                 <Text style={styles.metaText}>
                   Dự kiến sẵn sàng: {formatDateTime(order.estimatedReadyAt)}
@@ -291,6 +372,28 @@ export default function VendorOrderDetailScreen() {
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Xác nhận nguồn cung Preorder</Text>
             <Text style={styles.modalLabel}>Ngày dự kiến có hàng (YYYY-MM-DD) *</Text>
+            <View style={styles.quickDateRow}>
+              {[3, 7, 14].map((d) => {
+                const isoDate = addDaysIsoDate(d);
+                const selected = estimatedDate === isoDate;
+                return (
+                  <Pressable
+                    key={d}
+                    onPress={() => setEstimatedDate(isoDate)}
+                    style={[styles.quickDateChip, selected && styles.quickDateChipActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.quickDateText,
+                        selected && styles.quickDateTextActive,
+                      ]}
+                    >
+                      +{d} ngày
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
             <TextInput
               style={styles.modalInput}
               value={estimatedDate}
@@ -349,17 +452,53 @@ export default function VendorOrderDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.surfaceContainerLow },
+  container: { flex: 1, backgroundColor: colors.bg },
   header: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.panel,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: spacing.md,
-    paddingBottom: 12,
+    paddingHorizontal: spacing.gutter,
+    paddingBottom: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
   },
-  iconBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  headerTitle: { color: colors.onPrimary, fontSize: fontSize.md, fontWeight: fontWeight.bold },
+  iconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.bg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerTitle: {
+    flex: 1,
+    textAlign: "center",
+    fontFamily: serifFont,
+    fontSize: 18,
+    color: colors.dark,
+    marginHorizontal: 8,
+  },
+  progressRow: { flexDirection: "row", marginTop: 8 },
+  progressStep: { flex: 1, gap: 4 },
+  progressTrackRow: { flexDirection: "row", alignItems: "center" },
+  progressDot: { width: 10, height: 10, borderRadius: 5 },
+  progressLine: { flex: 1, height: 2, marginHorizontal: 3 },
+  progressLabel: { fontSize: 10.5, color: colors.muted },
+  quickDateRow: { flexDirection: "row", gap: 8 },
+  quickDateChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: borderRadius.sm,
+    borderWidth: 1,
+    borderColor: colors.inputBorder,
+    backgroundColor: colors.bg,
+  },
+  quickDateChipActive: { borderColor: colors.green, backgroundColor: colors.greenSoft },
+  quickDateText: { fontSize: 12, fontWeight: fontWeight.semibold, color: colors.text },
+  quickDateTextActive: { color: colors.green, fontWeight: fontWeight.bold },
   centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: spacing.lg, gap: 12 },
   errorText: { fontSize: fontSize.sm, color: colors.error, textAlign: "center" },
   primaryBtn: {

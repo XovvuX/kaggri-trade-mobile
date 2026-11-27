@@ -6,12 +6,21 @@ import {
   ScrollView,
   Pressable,
   ActivityIndicator,
+  RefreshControl,
   Alert,
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialIcons } from "@expo/vector-icons";
-import { colors, fontSize, fontWeight, spacing, borderRadius, shadows } from "@/theme";
+import {
+  colors,
+  fontSize,
+  fontWeight,
+  spacing,
+  borderRadius,
+  serifFont,
+  tabularNums,
+} from "@/theme";
 import { OrderTimeline } from "@/components/OrderTimeline";
 import { orderService, paymentService, formatSaleUnit } from "@/services";
 import type {
@@ -21,9 +30,11 @@ import type {
 } from "@/services/api";
 import {
   formatVND,
+  formatDate,
   formatDateTime,
   getParentOrderStatusText,
   getVendorOrderStatusText,
+  getStatusChipColor,
 } from "@/utils";
 
 const CANCELLABLE_STATUSES = new Set([
@@ -32,6 +43,134 @@ const CANCELLABLE_STATUSES = new Set([
   "PARTIALLY_CONFIRMED",
   "CONFIRMED",
 ]);
+
+function getActorLabel(actorType: string): string {
+  switch (actorType) {
+    case "BUYER":
+      return "Người mua";
+    case "VENDOR":
+      return "Nhà cung cấp";
+    case "ADMIN":
+      return "Quản trị viên";
+    case "SYSTEM":
+      return "Hệ thống Kaggri";
+    default:
+      return actorType;
+  }
+}
+
+function getPaymentStatusLabel(status?: string | null): string {
+  switch (status) {
+    case "SUCCEEDED":
+    case "PAID":
+      return "Đã thanh toán";
+    case "PENDING":
+    case "AWAITING_PAYMENT":
+      return "Chờ thanh toán";
+    case "PROCESSING":
+      return "Đang xử lý";
+    case "FAILED":
+      return "Thanh toán thất bại";
+    case "EXPIRED":
+      return "Hết hạn thanh toán";
+    case "CANCELLED":
+      return "Đã hủy";
+    default:
+      return status || "Chưa thanh toán";
+  }
+}
+
+function getHeroTheme(order: KaggriParentOrder): {
+  bg: string;
+  border: string;
+  text: string;
+  subText: string;
+  icon: React.ComponentProps<typeof MaterialIcons>["name"];
+  isError?: boolean;
+} {
+  const vendorStatuses = order.vendorOrders.map((vo) => vo.status);
+  if (
+    order.status === "CANCELLED" ||
+    order.status === "REJECTED" ||
+    order.status === "EXPIRED"
+  ) {
+    return {
+      bg: colors.badgeRedBg,
+      border: colors.errorContainer,
+      text: colors.danger,
+      subText: colors.badgeRedText,
+      icon: "cancel",
+      isError: true,
+    };
+  }
+  if (
+    order.status === "AWAITING_PAYMENT" ||
+    order.status === "PAYMENT_PROCESSING" ||
+    order.status === "PENDING_SUPPLIER_CONFIRMATION" ||
+    order.status === "PARTIALLY_CONFIRMED"
+  ) {
+    return {
+      bg: colors.badgeAmberBg,
+      border: "#ebd8b2",
+      text: colors.onSecondaryFixed,
+      subText: colors.badgeAmberText,
+      icon: "schedule",
+    };
+  }
+  if (vendorStatuses.includes("SHIPPED")) {
+    return {
+      bg: "#eef5fc",
+      border: "#c8dff6",
+      text: "#174a82",
+      subText: "#1d5fa7",
+      icon: "local-shipping",
+    };
+  }
+  return {
+    bg: colors.dark,
+    border: colors.dark,
+    text: colors.white,
+    subText: colors.primaryFixedDim,
+    icon: "verified",
+  };
+}
+
+function getProgressStepIndex(order: KaggriParentOrder): number {
+  const vendorStatuses = order.vendorOrders.map((vo) => vo.status);
+  if (
+    order.status === "COMPLETED" ||
+    (vendorStatuses.length > 0 &&
+      vendorStatuses.every((s) => s === "DELIVERED" || s === "COMPLETED"))
+  ) {
+    return 3;
+  }
+  if (
+    vendorStatuses.some(
+      (s) => s === "SHIPPED" || s === "READY_TO_SHIP" || s === "PREPARING"
+    )
+  ) {
+    return 2;
+  }
+  if (
+    order.status === "PAID" ||
+    order.status === "CONFIRMED" ||
+    order.paymentStatus === "SUCCEEDED"
+  ) {
+    return 1;
+  }
+  return 0;
+}
+
+function getProductEmoji(name: string): string {
+  const n = name.toLowerCase();
+  if (n.includes("cà chua")) return "🍅";
+  if (n.includes("cải") || n.includes("xà lách") || n.includes("rau")) return "🥬";
+  if (n.includes("cà rốt") || n.includes("khoai")) return "🥕";
+  if (n.includes("xoài") || n.includes("cam") || n.includes("sầu riêng")) return "🥭";
+  if (n.includes("gạo") || n.includes("lúa")) return "🌾";
+  if (n.includes("cà phê") || n.includes("tiêu")) return "🫘";
+  return "🌿";
+}
 
 export default function BuyerOrderDetailScreen() {
   const router = useRouter();
@@ -42,27 +181,35 @@ export default function BuyerOrderDetailScreen() {
   const [history, setHistory] = useState<KaggriOrderStatusHistory[]>([]);
   const [payment, setPayment] = useState<KaggriOrderPayment | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadDetail = useCallback(async () => {
-    if (!id) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const [detail, hist, pay] = await Promise.all([
-        orderService.getBuyerOrderDetail(id),
-        orderService.getOrderHistory(id).catch(() => []),
-        paymentService.getOrderPayment(id).catch(() => null),
-      ]);
-      setOrder(detail);
-      setHistory(hist);
-      setPayment(pay);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tải chi tiết đơn hàng.");
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
+  const loadDetail = useCallback(
+    async (isRefresh = false) => {
+      if (!id) return;
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+      setError(null);
+      try {
+        const [detail, hist, pay] = await Promise.all([
+          orderService.getBuyerOrderDetail(id),
+          orderService.getOrderHistory(id).catch(() => []),
+          paymentService.getOrderPayment(id).catch(() => null),
+        ]);
+        setOrder(detail);
+        setHistory(hist);
+        setPayment(pay);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Không thể tải chi tiết đơn hàng."
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [id]
+  );
 
   useEffect(() => {
     loadDetail();
@@ -80,7 +227,10 @@ export default function BuyerOrderDetailScreen() {
             await orderService.cancelBuyerOrder(order.id, "Người mua hủy đơn");
             await loadDetail();
           } catch (err) {
-            Alert.alert("Không thể hủy", err instanceof Error ? err.message : "Vui lòng thử lại.");
+            Alert.alert(
+              "Không thể hủy",
+              err instanceof Error ? err.message : "Vui lòng thử lại."
+            );
           }
         },
       },
@@ -89,27 +239,42 @@ export default function BuyerOrderDetailScreen() {
 
   const timelineSteps = history.map((h, index) => ({
     label: getParentOrderStatusText(h.toStatus),
-    description: h.note || `Tác nhân: ${h.actorType}`,
+    description: h.note || `Thực hiện bởi: ${getActorLabel(h.actorType)}`,
     time: formatDateTime(h.createdAt),
-    status: (index === history.length - 1 ? "active" : "done") as "active" | "done" | "pending",
+    status: (index === history.length - 1 ? "active" : "done") as
+      | "active"
+      | "done"
+      | "pending",
     icon: (index === history.length - 1 ? "local-shipping" : "check") as any,
   }));
 
+  const canCancel = order ? CANCELLABLE_STATUSES.has(order.status) : false;
+  const canPay = order ? order.status === "AWAITING_PAYMENT" : false;
+
   return (
     <View style={styles.container}>
+      {/* Consistent Light App Bar */}
       <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 12) }]}>
         <Pressable
           onPress={() => (router.canGoBack() ? router.back() : router.replace("/(buyer)"))}
           style={styles.iconBtn}
-          hitSlop={6}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại"
         >
-          <MaterialIcons name="arrow-back" size={22} color={colors.onPrimary} />
+          <MaterialIcons name="arrow-back" size={22} color={colors.dark} />
         </Pressable>
-        <Text style={styles.headerTitle}>
+        <Text style={styles.headerTitle} numberOfLines={1} accessibilityRole="header">
           {order ? `Đơn #${order.orderNumber}` : "Chi tiết đơn hàng"}
         </Text>
-        <Pressable onPress={loadDetail} style={styles.iconBtn} hitSlop={6}>
-          <MaterialIcons name="refresh" size={20} color={colors.onPrimary} />
+        <Pressable
+          onPress={() => loadDetail(true)}
+          style={styles.iconBtn}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Làm mới đơn hàng"
+        >
+          <MaterialIcons name="refresh" size={20} color={colors.dark} />
         </Pressable>
       </View>
 
@@ -120,28 +285,111 @@ export default function BuyerOrderDetailScreen() {
       ) : error || !order ? (
         <View style={styles.centerBox}>
           <Text style={styles.errorText}>{error || "Không tìm thấy đơn hàng."}</Text>
-          <Pressable style={styles.primaryBtn} onPress={loadDetail}>
+          <Pressable style={styles.primaryBtn} onPress={() => loadDetail()}>
             <Text style={styles.primaryBtnText}>Thử lại</Text>
           </Pressable>
         </View>
       ) : (
         <>
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-            {/* Status Banner */}
-            <View style={styles.statusCard}>
-              <Text style={styles.statusTitle}>{getParentOrderStatusText(order.status)}</Text>
-              <Text style={styles.statusSub}>
-                Loại: {order.checkoutType === "PREORDER" ? "Đặt trước" : "Giao ngay"} • Thanh toán:{" "}
-                {payment?.status || order.paymentStatus}
-              </Text>
-              <Text style={styles.statusTime}>Tạo lúc: {formatDateTime(order.createdAt)}</Text>
-            </View>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[
+              styles.scroll,
+              { paddingBottom: insets.bottom + 100 },
+            ]}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => loadDetail(true)}
+                tintColor={colors.green}
+                colors={[colors.green]}
+              />
+            }
+          >
+            {/* Hero Status Banner + 4-Step Progress */}
+            {(() => {
+              const theme = getHeroTheme(order);
+              const activeStep = getProgressStepIndex(order);
+              const steps = ["Đặt đơn", "Thanh toán", "Vận chuyển", "Hoàn tất"];
+              return (
+                <View
+                  style={[
+                    styles.statusCard,
+                    { backgroundColor: theme.bg, borderColor: theme.border },
+                  ]}
+                >
+                  <View style={styles.statusHeaderRow}>
+                    <View style={styles.statusTitleRow}>
+                      <MaterialIcons name={theme.icon} size={22} color={theme.text} />
+                      <Text style={[styles.statusTitle, { color: theme.text }]}>
+                        {getParentOrderStatusText(order.status)}
+                      </Text>
+                    </View>
+                    <View style={styles.typePill}>
+                      <Text style={styles.typePillText}>
+                        {order.checkoutType === "PREORDER" ? "Đặt trước" : "Giao ngay"}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Text style={[styles.statusSub, { color: theme.subText }]}>
+                    Thanh toán: {getPaymentStatusLabel(payment?.status || order.paymentStatus)} · Tạo lúc{" "}
+                    {formatDateTime(order.createdAt)}
+                  </Text>
+
+                  {!theme.isError && (
+                    <View style={styles.progressRow}>
+                      {steps.map((label, idx) => {
+                        const done = idx <= activeStep;
+                        return (
+                          <View key={label} style={styles.progressStep}>
+                            <View style={styles.progressTrackRow}>
+                              <View
+                                style={[
+                                  styles.progressDot,
+                                  done
+                                    ? { backgroundColor: colors.green }
+                                    : { backgroundColor: colors.inputBorder },
+                                ]}
+                              />
+                              {idx < steps.length - 1 && (
+                                <View
+                                  style={[
+                                    styles.progressLine,
+                                    idx < activeStep
+                                      ? { backgroundColor: colors.green }
+                                      : { backgroundColor: colors.inputBorder },
+                                  ]}
+                                />
+                              )}
+                            </View>
+                            <Text
+                              style={[
+                                styles.progressLabel,
+                                { color: done ? theme.text : theme.subText },
+                                done && { fontWeight: fontWeight.bold },
+                              ]}
+                            >
+                              {label}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+              );
+            })()}
 
             {/* Delivery Address */}
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Địa chỉ nhận hàng</Text>
+              <View style={styles.cardHeadIcon}>
+                <MaterialIcons name="location-on" size={18} color={colors.green} />
+                <Text style={styles.cardTitle}>Địa chỉ nhận hàng</Text>
+              </View>
               <Text style={styles.addrName}>
-                {order.deliveryAddress.recipientName} • {order.deliveryAddress.recipientPhone}
+                {order.deliveryAddress.recipientName} ·{" "}
+                {order.deliveryAddress.recipientPhone}
               </Text>
               <Text style={styles.addrLine}>
                 {[
@@ -154,43 +402,113 @@ export default function BuyerOrderDetailScreen() {
                   .join(", ")}
               </Text>
               {order.deliveryAddress.deliveryNote ? (
-                <Text style={styles.addrNote}>Ghi chú: {order.deliveryAddress.deliveryNote}</Text>
+                <Text style={styles.addrNote}>
+                  Ghi chú giao: {order.deliveryAddress.deliveryNote}
+                </Text>
               ) : null}
             </View>
 
             {/* Vendor Orders */}
-            {order.vendorOrders.map((vo) => (
-              <View key={vo.id} style={styles.card}>
-                <View style={styles.voHeader}>
-                  <Text style={styles.cardTitle}>{vo.vendorDisplayName}</Text>
-                  <Text style={styles.voStatus}>{getVendorOrderStatusText(vo.status)}</Text>
-                </View>
-                <Text style={styles.voCode}>Mã đơn NCC: {vo.orderNumber}</Text>
-                {vo.items.map((item) => (
-                  <View key={item.id} style={styles.itemRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.itemName}>{item.productNameSnapshot}</Text>
-                      <Text style={styles.itemMeta}>
-                        {item.quantity} {formatSaleUnit(item.saleUnitSnapshot)} ×{" "}
-                        {formatVND(item.unitPriceVnd)}
+            {order.vendorOrders.map((vo) => {
+              const chipColor = getStatusChipColor(vo.status);
+              return (
+                <View key={vo.id} style={styles.card}>
+                  <View style={styles.voHeader}>
+                    <View style={styles.cardHeadIcon}>
+                      <MaterialIcons name="storefront" size={18} color={colors.dark} />
+                      <Text style={styles.cardTitle} numberOfLines={1}>
+                        {vo.vendorDisplayName}
                       </Text>
                     </View>
-                    <Text style={styles.itemTotal}>{formatVND(item.lineSubtotalVnd)}</Text>
+                    <View
+                      style={[
+                        styles.voStatusPill,
+                        { backgroundColor: `${chipColor}20` },
+                      ]}
+                    >
+                      <Text style={[styles.voStatusText, { color: chipColor }]}>
+                        {getVendorOrderStatusText(vo.status)}
+                      </Text>
+                    </View>
                   </View>
-                ))}
-                <View style={styles.voTotalRow}>
-                  <Text style={styles.voShip}>Phí VC: {formatVND(vo.shippingFeeVnd)}</Text>
-                  <Text style={styles.voTotal}>Tổng: {formatVND(vo.totalVnd)}</Text>
+
+                  <Text style={styles.voCode}>Mã đơn NCC: #{vo.orderNumber}</Text>
+
+                  {vo.estimatedReadyAt ? (
+                    <View style={styles.infoNoteBox}>
+                      <MaterialIcons name="event" size={14} color={colors.green} />
+                      <Text style={styles.infoNoteText}>
+                        Dự kiến sẵn sàng giao: {formatDate(vo.estimatedReadyAt)}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  {vo.vendorNote ? (
+                    <Text style={styles.vendorNoteText}>
+                      Ghi chú HTX: {vo.vendorNote}
+                    </Text>
+                  ) : null}
+
+                  {vo.rejectionReason ? (
+                    <View style={styles.rejectBox}>
+                      <MaterialIcons name="error-outline" size={14} color={colors.danger} />
+                      <Text style={styles.rejectText}>
+                        Lý do từ chối: {vo.rejectionReason}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  {vo.items.map((item) => (
+                    <View key={item.id} style={styles.itemRow}>
+                      <View style={styles.itemThumb}>
+                        <Text style={{ fontSize: 20 }}>
+                          {getProductEmoji(item.productNameSnapshot)}
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.itemName} numberOfLines={2}>
+                          {item.productNameSnapshot}
+                        </Text>
+                        <Text style={styles.itemMeta}>
+                          {item.quantity} {formatSaleUnit(item.saleUnitSnapshot)} ×{" "}
+                          {formatVND(item.unitPriceVnd)}
+                        </Text>
+                      </View>
+                      <Text style={styles.itemTotal}>
+                        {formatVND(item.lineSubtotalVnd)}
+                      </Text>
+                    </View>
+                  ))}
+
+                  <View style={styles.voTotalRow}>
+                    <Text style={styles.voShip}>
+                      Phí VC: {formatVND(vo.shippingFeeVnd)}
+                    </Text>
+                    <Text style={styles.voTotal}>
+                      Tổng đơn HTX: {formatVND(vo.totalVnd)}
+                    </Text>
+                  </View>
                 </View>
-              </View>
-            ))}
+              );
+            })}
 
             {/* Cost Summary */}
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Chi tiết thanh toán</Text>
+              <View style={styles.cardHeadIcon}>
+                <MaterialIcons name="receipt-long" size={18} color={colors.green} />
+                <Text style={styles.cardTitle}>Chi tiết thanh toán</Text>
+              </View>
+              {payment?.provider ? (
+                <View style={styles.sumRow}>
+                  <Text style={styles.sumLabel}>Phương thức</Text>
+                  <Text style={styles.sumVal}>{payment.provider}</Text>
+                </View>
+              ) : null}
               <View style={styles.sumRow}>
                 <Text style={styles.sumLabel}>Tiền hàng</Text>
-                <Text style={styles.sumVal}>{formatVND(order.merchandiseSubtotalVnd)}</Text>
+                <Text style={styles.sumVal}>
+                  {formatVND(order.merchandiseSubtotalVnd)}
+                </Text>
               </View>
               <View style={styles.sumRow}>
                 <Text style={styles.sumLabel}>Phí vận chuyển</Text>
@@ -212,24 +530,44 @@ export default function BuyerOrderDetailScreen() {
             ) : null}
           </ScrollView>
 
-          {/* Bottom Bar */}
-          {(order.status === "AWAITING_PAYMENT" || CANCELLABLE_STATUSES.has(order.status)) && (
-            <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom + 8, 12) }]}>
-              {CANCELLABLE_STATUSES.has(order.status) ? (
-                <Pressable style={styles.cancelBtn} onPress={handleCancel}>
-                  <Text style={styles.cancelBtnText}>Hủy đơn hàng</Text>
-                </Pressable>
-              ) : null}
-              {order.status === "AWAITING_PAYMENT" ? (
-                <Pressable
-                  style={styles.payBtn}
-                  onPress={() => router.push(`/buyer/payment?orderId=${order.id}`)}
-                >
-                  <Text style={styles.payBtnText}>Thanh toán ngay</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          )}
+          {/* Contextual Sticky Bottom Bar */}
+          <View
+            style={[
+              styles.bottomBar,
+              { paddingBottom: Math.max(insets.bottom + 8, 12) },
+            ]}
+          >
+            {canCancel ? (
+              <Pressable style={styles.cancelBtn} onPress={handleCancel}>
+                <Text style={styles.cancelBtnText}>Hủy đơn hàng</Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                style={styles.secondaryBtn}
+                onPress={() =>
+                  router.push(`/buyer/dispute?orderId=${order.orderNumber}` as any)
+                }
+              >
+                <Text style={styles.secondaryBtnText}>Khiếu nại / Hỗ trợ</Text>
+              </Pressable>
+            )}
+
+            {canPay ? (
+              <Pressable
+                style={styles.payBtn}
+                onPress={() => router.push(`/buyer/payment?orderId=${order.id}`)}
+              >
+                <Text style={styles.payBtnText}>Thanh toán ngay</Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                style={styles.payBtn}
+                onPress={() => router.replace("/(buyer)")}
+              >
+                <Text style={styles.payBtnText}>Mua thêm nông sản</Text>
+              </Pressable>
+            )}
+          </View>
         </>
       )}
     </View>
@@ -237,76 +575,281 @@ export default function BuyerOrderDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.surfaceContainerLow },
+  container: { flex: 1, backgroundColor: colors.bg },
   header: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.panel,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: spacing.md,
-    paddingBottom: 12,
+    paddingHorizontal: spacing.gutter,
+    paddingBottom: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
   },
-  iconBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  headerTitle: { color: colors.onPrimary, fontSize: fontSize.md, fontWeight: fontWeight.bold },
-  centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: spacing.lg, gap: 12 },
-  errorText: { fontSize: fontSize.sm, color: colors.error, textAlign: "center" },
+  iconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.bg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerTitle: {
+    flex: 1,
+    textAlign: "center",
+    fontFamily: serifFont,
+    fontSize: 18,
+    color: colors.dark,
+    marginHorizontal: 8,
+  },
+  centerBox: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: spacing.lg,
+    gap: 12,
+  },
+  errorText: {
+    fontSize: fontSize["body-sm"],
+    color: colors.error,
+    textAlign: "center",
+  },
   primaryBtn: {
+    minHeight: 44,
     backgroundColor: colors.primary,
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: borderRadius.md,
+    justifyContent: "center",
   },
-  primaryBtnText: { color: colors.onPrimary, fontWeight: fontWeight.bold, fontSize: fontSize.sm },
-  scroll: { padding: spacing.md, gap: 12, paddingBottom: 100 },
+  primaryBtnText: {
+    color: colors.onPrimary,
+    fontWeight: fontWeight.bold,
+    fontSize: fontSize["label-lg"],
+  },
+  scroll: { padding: spacing.gutter, gap: 12 },
   statusCard: {
-    backgroundColor: colors.primaryContainer,
     borderRadius: borderRadius.lg,
-    padding: spacing.md,
-    gap: 4,
+    borderWidth: 1,
+    padding: 16,
+    gap: 8,
   },
-  statusTitle: { color: colors.onPrimary, fontSize: fontSize.md, fontWeight: fontWeight.bold },
-  statusSub: { color: colors.onPrimary, opacity: 0.9, fontSize: fontSize.xs },
-  statusTime: { color: colors.onPrimary, opacity: 0.8, fontSize: 11 },
+  statusHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  statusTitleRow: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  statusTitle: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: fontWeight.extrabold,
+  },
+  typePill: {
+    backgroundColor: "rgba(255,255,255,0.88)",
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: borderRadius.full,
+  },
+  typePillText: {
+    fontSize: fontSize["label-sm"],
+    fontWeight: fontWeight.bold,
+    color: colors.dark,
+  },
+  statusSub: {
+    fontSize: fontSize["body-sm"],
+  },
+  progressRow: {
+    flexDirection: "row",
+    marginTop: 6,
+  },
+  progressStep: {
+    flex: 1,
+    gap: 5,
+  },
+  progressTrackRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  progressDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  progressLine: {
+    flex: 1,
+    height: 2,
+    marginHorizontal: 3,
+  },
+  progressLabel: {
+    fontSize: fontSize["label-sm"],
+  },
   card: {
     backgroundColor: colors.panel,
     borderRadius: borderRadius.lg,
-    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 14,
     gap: 8,
-    ...shadows.sm,
   },
-  cardTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.onSurface },
-  addrName: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: colors.onSurface },
-  addrLine: { fontSize: fontSize.xs, color: colors.onSurfaceVariant, lineHeight: 18 },
-  addrNote: { fontSize: 11, color: colors.secondary, fontStyle: "italic" },
-  voHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  voStatus: { fontSize: 11, fontWeight: fontWeight.bold, color: colors.primary },
-  voCode: { fontSize: 11, color: colors.onSurfaceVariant },
-  itemRow: {
+  cardHeadIcon: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flex: 1,
+  },
+  cardTitle: {
+    fontSize: fontSize["title-sm"],
+    fontWeight: fontWeight.extrabold,
+    color: colors.dark,
+  },
+  addrName: {
+    fontSize: fontSize["body-sm"],
+    fontWeight: fontWeight.bold,
+    color: colors.dark,
+  },
+  addrLine: {
+    fontSize: fontSize["body-sm"],
+    color: colors.textSecondary,
+    lineHeight: 19,
+  },
+  addrNote: {
+    fontSize: fontSize["body-sm"],
+    color: colors.secondary,
+    fontStyle: "italic",
+  },
+  voHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingVertical: 6,
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
+    gap: 8,
   },
-  itemName: { fontSize: fontSize.xs, fontWeight: fontWeight.medium, color: colors.onSurface },
-  itemMeta: { fontSize: 11, color: colors.onSurfaceVariant },
-  itemTotal: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, color: colors.onSurface },
+  voStatusPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: borderRadius.full,
+  },
+  voStatusText: {
+    fontSize: fontSize["label-sm"],
+    fontWeight: fontWeight.bold,
+  },
+  voCode: {
+    fontSize: fontSize["label-sm"],
+    color: colors.muted,
+  },
+  infoNoteBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: colors.greenSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: borderRadius.sm,
+  },
+  infoNoteText: {
+    fontSize: fontSize["label-md"],
+    fontWeight: fontWeight.semibold,
+    color: colors.green,
+  },
+  vendorNoteText: {
+    fontSize: fontSize["body-sm"],
+    color: colors.textSecondary,
+    fontStyle: "italic",
+  },
+  rejectBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: colors.badgeRedBg,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: borderRadius.sm,
+  },
+  rejectText: {
+    flex: 1,
+    fontSize: fontSize["label-md"],
+    color: colors.danger,
+  },
+  itemRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderLight,
+  },
+  itemThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.cream,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  itemName: {
+    fontSize: fontSize["body-sm"],
+    fontWeight: fontWeight.bold,
+    color: colors.dark,
+  },
+  itemMeta: {
+    fontSize: fontSize["label-sm"],
+    color: colors.muted,
+    marginTop: 2,
+  },
+  itemTotal: {
+    fontSize: fontSize["body-sm"],
+    fontWeight: fontWeight.bold,
+    color: colors.dark,
+    ...tabularNums,
+  },
   voTotalRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     borderTopWidth: 1,
-    borderTopColor: colors.line,
+    borderTopColor: colors.borderLight,
     paddingTop: 8,
   },
-  voShip: { fontSize: 11, color: colors.onSurfaceVariant },
-  voTotal: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, color: colors.primary },
+  voShip: {
+    fontSize: fontSize["label-md"],
+    color: colors.muted,
+    ...tabularNums,
+  },
+  voTotal: {
+    fontSize: fontSize["body-sm"],
+    fontWeight: fontWeight.bold,
+    color: colors.primary,
+    ...tabularNums,
+  },
   sumRow: { flexDirection: "row", justifyContent: "space-between" },
-  sumLabel: { fontSize: fontSize.xs, color: colors.onSurfaceVariant },
-  sumVal: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: colors.onSurface },
-  divider: { height: 1, backgroundColor: colors.line, marginVertical: 2 },
-  grandLabel: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.onSurface },
-  grandVal: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.primary },
+  sumLabel: { fontSize: fontSize["body-sm"], color: colors.muted },
+  sumVal: {
+    fontSize: fontSize["body-sm"],
+    fontWeight: fontWeight.semibold,
+    color: colors.dark,
+    ...tabularNums,
+  },
+  divider: { height: 1, backgroundColor: colors.borderLight, marginVertical: 2 },
+  grandLabel: {
+    fontSize: fontSize["title-sm"],
+    fontWeight: fontWeight.extrabold,
+    color: colors.dark,
+  },
+  grandVal: {
+    fontSize: 17,
+    fontWeight: fontWeight.extrabold,
+    color: colors.primary,
+    ...tabularNums,
+  },
   bottomBar: {
     position: "absolute",
     bottom: 0,
@@ -315,26 +858,51 @@ const styles = StyleSheet.create({
     backgroundColor: colors.panel,
     borderTopWidth: 1,
     borderTopColor: colors.line,
-    paddingHorizontal: spacing.md,
-    paddingTop: 12,
+    paddingHorizontal: spacing.gutter,
+    paddingTop: 10,
     flexDirection: "row",
     gap: 10,
   },
   cancelBtn: {
     flex: 1,
+    minHeight: 44,
     borderWidth: 1,
-    borderColor: colors.error,
-    paddingVertical: 12,
-    borderRadius: borderRadius.lg,
+    borderColor: colors.danger,
+    borderRadius: borderRadius.md,
     alignItems: "center",
+    justifyContent: "center",
   },
-  cancelBtnText: { color: colors.error, fontWeight: fontWeight.bold, fontSize: fontSize.sm },
-  payBtn: {
+  cancelBtnText: {
+    color: colors.danger,
+    fontWeight: fontWeight.bold,
+    fontSize: fontSize["label-lg"],
+  },
+  secondaryBtn: {
     flex: 1,
-    backgroundColor: colors.primary,
-    paddingVertical: 12,
-    borderRadius: borderRadius.lg,
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: colors.inputBorder,
+    backgroundColor: colors.bg,
+    borderRadius: borderRadius.md,
     alignItems: "center",
+    justifyContent: "center",
   },
-  payBtnText: { color: colors.onPrimary, fontWeight: fontWeight.bold, fontSize: fontSize.sm },
+  secondaryBtnText: {
+    color: colors.dark,
+    fontWeight: fontWeight.bold,
+    fontSize: fontSize["label-lg"],
+  },
+  payBtn: {
+    flex: 1.2,
+    minHeight: 44,
+    backgroundColor: colors.primary,
+    borderRadius: borderRadius.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  payBtnText: {
+    color: colors.onPrimary,
+    fontWeight: fontWeight.bold,
+    fontSize: fontSize["label-lg"],
+  },
 });

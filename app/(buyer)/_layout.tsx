@@ -1,6 +1,7 @@
 import React from "react";
 import { View, StyleSheet } from "react-native";
 import { Tabs } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialIcons } from "@expo/vector-icons";
 import { colors, fontSize, fontWeight } from "@/theme";
 
@@ -11,7 +12,7 @@ function TabIcon({ name, focused }: { name: IconName; focused: boolean }) {
     <View style={[styles.iconWrap, focused && styles.iconWrapActive]}>
       <MaterialIcons
         name={name}
-        size={20}
+        size={22}
         color={focused ? colors.green : colors.muted}
       />
     </View>
@@ -19,24 +20,28 @@ function TabIcon({ name, focused }: { name: IconName; focused: boolean }) {
 }
 
 export default function BuyerTabLayout() {
+  const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(insets.bottom, 8);
+
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
+        tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: colors.green,
         tabBarInactiveTintColor: colors.muted,
         tabBarLabelStyle: {
           fontSize: fontSize["tab-bar"],
-          fontWeight: fontWeight.bold,
+          fontWeight: fontWeight.semibold,
           marginTop: 2,
         },
         tabBarStyle: {
           backgroundColor: colors.panel,
           borderTopColor: colors.line,
           borderTopWidth: 1,
-          height: 62,
+          height: 58 + bottomPad,
           paddingTop: 6,
-          paddingBottom: 8,
+          paddingBottom: bottomPad,
           elevation: 0,
         },
       }}
@@ -64,7 +69,7 @@ export default function BuyerTabLayout() {
         options={{
           title: "Tài khoản",
           tabBarIcon: ({ focused }) => (
-            <TabIcon name="person-outline" focused={focused} />
+            <TabIcon name={focused ? "person" : "person-outline"} focused={focused} />
           ),
         }}
       />
@@ -74,8 +79,9 @@ export default function BuyerTabLayout() {
 
 const styles = StyleSheet.create({
   iconWrap: {
-    paddingHorizontal: 12,
-    paddingVertical: 3,
+    minWidth: 56,
+    height: 30,
+    paddingHorizontal: 14,
     borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",

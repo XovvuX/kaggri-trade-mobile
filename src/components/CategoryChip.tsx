@@ -1,7 +1,7 @@
 import React from "react";
-import { Pressable, Text, StyleSheet, ViewStyle } from "react-native";
+import { Pressable, StyleSheet, Text, ViewStyle } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
-import { colors, fontWeight } from "@/theme";
+import { borderRadius, colors, fontSize, fontWeight } from "@/theme";
 
 type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
 
@@ -14,10 +14,21 @@ type Props = {
   style?: ViewStyle;
 };
 
-export function CategoryChip({ label, emoji, icon, active, onPress, style }: Props) {
+export function CategoryChip({
+  label,
+  emoji,
+  icon,
+  active,
+  onPress,
+  style,
+}: Props) {
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: Boolean(active) }}
+      hitSlop={{ top: 4, bottom: 4 }}
       style={({ pressed }) => [
         styles.chip,
         active && styles.chipActive,
@@ -28,7 +39,7 @@ export function CategoryChip({ label, emoji, icon, active, onPress, style }: Pro
       {icon && (
         <MaterialIcons
           name={icon}
-          size={14}
+          size={16}
           color={active ? colors.white : colors.text}
         />
       )}
@@ -42,12 +53,13 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: "row",
     alignItems: "center",
+    minHeight: 36,
     paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 6,
+    paddingVertical: 8,
+    borderRadius: borderRadius.sm,
     backgroundColor: colors.panel,
     borderWidth: 1,
-    borderColor: "#dee4da",
+    borderColor: colors.inputBorder,
     gap: 6,
   },
   chipActive: {
@@ -55,12 +67,12 @@ const styles = StyleSheet.create({
     borderColor: colors.green,
   },
   emoji: {
-    fontSize: 13,
+    fontSize: 14,
   },
   label: {
-    fontSize: 11,
+    fontSize: fontSize["label-md"],
     fontWeight: fontWeight.bold,
-    color: "#4d594e",
+    color: colors.textSecondary,
   },
   labelActive: {
     color: colors.white,

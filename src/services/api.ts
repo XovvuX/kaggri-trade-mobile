@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import Constants from "expo-constants";
 
 // ============================================
 // Kaggri-Trade Backend API Types (Module 1, 2, 3)
@@ -418,13 +419,64 @@ export interface KaggriPaymentTransaction {
 // Base URL & Session State
 // ============================================
 
+function isPrivateLanIpv4(host: string): boolean {
+  return (
+    /^192\.168\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(host)
+  );
+}
+
+function getExpoLanHost(): string | null {
+  const rawHostUri =
+    Constants.expoConfig?.hostUri ||
+    (Constants as unknown as { expoGoConfig?: { debuggerHost?: string } }).expoGoConfig
+      ?.debuggerHost;
+  if (!rawHostUri) return null;
+  const host = rawHostUri.split(":")[0]?.trim();
+  if (!host || !isPrivateLanIpv4(host)) return null;
+  return host;
+}
+
 function resolveDefaultBaseUrl(): string {
   if (Platform.OS === "web") {
     return "http://localhost:3000/api/v1";
   }
-  const envUrl = process.env.EXPO_PUBLIC_API_BASE_URL;
-  if (envUrl && envUrl.trim()) {
-    return envUrl.replace(/\/$/, "");
+
+  const envUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/$/, "");
+  let envPort = "3000";
+  let envPath = "/api/v1";
+
+  if (envUrl) {
+    try {
+      const parsed = new URL(envUrl);
+      const isLocalOrLan =
+        parsed.hostname === "localhost" ||
+        parsed.hostname === "127.0.0.1" ||
+        parsed.hostname === "10.0.2.2" ||
+        isPrivateLanIpv4(parsed.hostname);
+
+      // Public domain / HTTPS / tunnel URL takes absolute precedence
+      if (!isLocalOrLan || parsed.protocol === "https:") {
+        return envUrl;
+      }
+      if (parsed.port) envPort = parsed.port;
+      if (parsed.pathname && parsed.pathname !== "/") {
+        envPath = parsed.pathname.replace(/\/$/, "");
+      }
+    } catch {
+      return envUrl;
+    }
+  }
+
+  // Auto-detect current LAN IP from Expo Go / Dev Client when running on a physical device
+  const lanHost = getExpoLanHost();
+  if (lanHost) {
+    return `http://${lanHost}:${envPort}${envPath}`;
+  }
+
+  if (envUrl) {
+    return envUrl;
   }
   if (Platform.OS === "android") {
     return "http://10.0.2.2:3000/api/v1";

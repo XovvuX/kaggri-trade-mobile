@@ -7,6 +7,8 @@ import {
   Pressable,
   Modal,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -172,7 +174,10 @@ export default function VendorDisputesScreen() {
         animationType="slide"
         onRequestClose={() => setReplyOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
           <View style={styles.modalCard}>
             <View style={styles.cardHeader}>
               <Text style={styles.modalTitle}>Phản hồi tranh chấp</Text>
@@ -224,7 +229,7 @@ export default function VendorDisputesScreen() {
               <Text style={styles.primaryBtnText}>Gửi phản hồi</Text>
             </Pressable>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );

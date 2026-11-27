@@ -7,6 +7,8 @@ import {
   Pressable,
   TextInput,
   Image,
+  RefreshControl,
+  FlatList,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -149,6 +151,7 @@ export default function VendorProductsScreen() {
   const [visibilityFilter, setVisibilityFilter] = useState<string>("ALL");
   const [apiItems, setApiItems] = useState<VendorProductItem[] | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const [refreshing, setRefreshing] = useState(false);
 
   const loadProducts = useCallback(async () => {
     try {
@@ -165,6 +168,15 @@ export default function VendorProductsScreen() {
 
   useEffect(() => {
     loadProducts();
+  }, [loadProducts]);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await loadProducts();
+    } finally {
+      setRefreshing(false);
+    }
   }, [loadProducts]);
 
   const baseList = apiItems ?? VENDOR_PRODUCTS;
@@ -195,175 +207,197 @@ export default function VendorProductsScreen() {
         </Pressable>
       </View>
 
-      <ScrollView
+      <FlatList
+        data={filtered}
+        keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 90 }]}
-      >
-        {/* Title matching ProductList in Kaggri-Trade/fe/src/products.tsx */}
-        <View style={styles.titleBlock}>
-          <Text style={styles.eyebrow}>BƯỚC 03 · ĐƯA NÔNG SẢN LÊN KAGGRI</Text>
-          <Text style={styles.h1}>Sản phẩm của tôi</Text>
-          <Text style={styles.subtitle}>
-            Quản lý thông tin nông sản, trạng thái xét duyệt, hiển thị và tồn kho.
-          </Text>
-        </View>
-
-        {/* Toolbar matching .toolbar in Kaggri-Trade */}
-        <View style={styles.toolbar}>
-          <View style={styles.searchField}>
-            <MaterialIcons name="search" size={16} color="#8a9387" />
-            <TextInput
-              placeholder="Tìm theo tên hoặc mã sản phẩm..."
-              placeholderTextColor="#9aa297"
-              value={search}
-              onChangeText={setSearch}
-              style={styles.searchInput}
-            />
-            {search.length > 0 && (
-              <Pressable onPress={() => setSearch("")} hitSlop={6}>
-                <MaterialIcons name="close" size={15} color={colors.muted} />
-              </Pressable>
-            )}
-          </View>
-
-          <View style={styles.filterRow}>
-            <Pressable
-              onPress={() =>
-                setReviewFilter((prev) =>
-                  prev === "ALL"
-                    ? "APPROVED"
-                    : prev === "APPROVED"
-                    ? "PENDING_REVIEW"
-                    : prev === "PENDING_REVIEW"
-                    ? "DRAFT"
-                    : "ALL"
-                )
-              }
-              style={styles.filterSelect}
-            >
-              <Text style={styles.filterSelectLabel}>Xét duyệt:</Text>
-              <Text style={styles.filterSelectValue} numberOfLines={1}>
-                {reviewFilter === "ALL" ? "Tất cả" : reviewFilter}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 110 }]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={colors.green}
+            colors={[colors.green]}
+          />
+        }
+        ListHeaderComponent={
+          <View style={{ gap: 12 }}>
+            {/* Title matching ProductList in Kaggri-Trade/fe/src/products.tsx */}
+            <View style={styles.titleBlock}>
+              <Text style={styles.eyebrow}>BƯỚC 03 · ĐƯA NÔNG SẢN LÊN KAGGRI</Text>
+              <Text style={styles.h1}>Sản phẩm của tôi</Text>
+              <Text style={styles.subtitle}>
+                Quản lý thông tin nông sản, trạng thái xét duyệt, hiển thị và tồn kho.
               </Text>
-              <MaterialIcons name="expand-more" size={15} color={colors.muted} />
-            </Pressable>
+            </View>
 
-            <Pressable
-              onPress={() =>
-                setVisibilityFilter((prev) =>
-                  prev === "ALL"
-                    ? "ACTIVE"
-                    : prev === "ACTIVE"
-                    ? "OUT_OF_STOCK"
-                    : prev === "OUT_OF_STOCK"
-                    ? "HIDDEN"
-                    : "ALL"
-                )
-              }
-              style={styles.filterSelect}
-            >
-              <Text style={styles.filterSelectLabel}>Hiển thị:</Text>
-              <Text style={styles.filterSelectValue} numberOfLines={1}>
-                {visibilityFilter === "ALL" ? "Tất cả" : visibilityFilter}
-              </Text>
-              <MaterialIcons name="expand-more" size={15} color={colors.muted} />
-            </Pressable>
+            {/* Toolbar matching .toolbar in Kaggri-Trade */}
+            <View style={styles.toolbar}>
+              <View style={styles.searchField}>
+                <MaterialIcons name="search" size={16} color="#8a9387" />
+                <TextInput
+                  placeholder="Tìm theo tên hoặc mã sản phẩm..."
+                  placeholderTextColor="#9aa297"
+                  value={search}
+                  onChangeText={setSearch}
+                  style={styles.searchInput}
+                />
+                {search.length > 0 && (
+                  <Pressable onPress={() => setSearch("")} hitSlop={6}>
+                    <MaterialIcons name="close" size={15} color={colors.muted} />
+                  </Pressable>
+                )}
+              </View>
+
+              <View style={styles.filterRow}>
+                <Pressable
+                  onPress={() =>
+                    setReviewFilter((prev) =>
+                      prev === "ALL"
+                        ? "APPROVED"
+                        : prev === "APPROVED"
+                        ? "PENDING_REVIEW"
+                        : prev === "PENDING_REVIEW"
+                        ? "DRAFT"
+                        : "ALL"
+                    )
+                  }
+                  style={styles.filterSelect}
+                >
+                  <Text style={styles.filterSelectLabel}>Xét duyệt:</Text>
+                  <Text style={styles.filterSelectValue} numberOfLines={1}>
+                    {reviewFilter === "ALL" ? "Tất cả" : reviewFilter}
+                  </Text>
+                  <MaterialIcons name="expand-more" size={15} color={colors.muted} />
+                </Pressable>
+
+                <Pressable
+                  onPress={() =>
+                    setVisibilityFilter((prev) =>
+                      prev === "ALL"
+                        ? "ACTIVE"
+                        : prev === "ACTIVE"
+                        ? "OUT_OF_STOCK"
+                        : prev === "OUT_OF_STOCK"
+                        ? "HIDDEN"
+                        : "ALL"
+                    )
+                  }
+                  style={styles.filterSelect}
+                >
+                  <Text style={styles.filterSelectLabel}>Hiển thị:</Text>
+                  <Text style={styles.filterSelectValue} numberOfLines={1}>
+                    {visibilityFilter === "ALL" ? "Tất cả" : visibilityFilter}
+                  </Text>
+                  <MaterialIcons name="expand-more" size={15} color={colors.muted} />
+                </Pressable>
+              </View>
+            </View>
           </View>
-        </View>
-
-        {/* Product Table / List Panel matching .panel in Kaggri-Trade */}
-        {filtered.length === 0 ? (
+        }
+        ListEmptyComponent={
           <EmptyState
             title="Chưa có sản phẩm nào"
             description="Hãy thêm nông sản đầu tiên để giới thiệu mùa vụ và nguồn hàng của bạn trên Kaggri."
             actionLabel="Thêm sản phẩm"
             onAction={() => router.push("/vendor/product-edit")}
           />
-        ) : (
-          <View style={styles.listPanel}>
-            {filtered.map((p, index) => {
-              const imgSource = resolveImageSource(p.imageUrl);
-              return (
+        }
+        renderItem={({ item: p }) => {
+          const imgSource = resolveImageSource(p.imageUrl);
+          return (
+            <Pressable
+              onPress={() => router.push(`/vendor/product-edit?id=${p.id}` as any)}
+              style={({ pressed }) => [
+                styles.productCard,
+                pressed && { backgroundColor: colors.bg },
+              ]}
+            >
+              <View style={styles.productRowTop}>
+                <View style={styles.emojiThumb}>
+                  {imgSource && !brokenImages[p.id] ? (
+                    <Image
+                      source={imgSource}
+                      style={{ width: "100%", height: "100%", borderRadius: borderRadius.md }}
+                      resizeMode="cover"
+                      onError={() =>
+                        setBrokenImages((prev) => ({ ...prev, [p.id]: true }))
+                      }
+                    />
+                  ) : (
+                    <Text style={{ fontSize: 22 }}>{p.emoji}</Text>
+                  )}
+                </View>
+
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.productName} numberOfLines={1}>
+                    {p.name}
+                  </Text>
+                  <Text style={styles.productMeta}>
+                    {p.sku} · {p.category}
+                  </Text>
+                </View>
+
+                <View style={{ alignItems: "flex-end" }}>
+                  <Text style={styles.priceText}>
+                    {p.unitPriceVnd.toLocaleString("vi-VN")} ₫
+                  </Text>
+                  <Text style={styles.unitText}>/ {p.saleUnit}</Text>
+                </View>
+              </View>
+
+              <View style={styles.stockAndStatusRow}>
+                <View style={styles.stockBox}>
+                  <Text style={styles.stockLabel}>Tồn thực tế / Giữ chỗ</Text>
+                  <Text style={styles.stockValue}>
+                    {p.onHandQuantity.toLocaleString("vi-VN")} {p.saleUnit}{" "}
+                    <Text style={styles.stockSub}>
+                      (Giữ chỗ {p.reservedQuantity} {p.saleUnit})
+                    </Text>
+                  </Text>
+                </View>
+
+                <View style={styles.badgesGroup}>
+                  <StatusBadge status={p.reviewStatus} />
+                  <StatusBadge status={p.visibilityStatus} />
+                </View>
+              </View>
+
+              <View style={styles.rowActions}>
                 <Pressable
-                  key={p.id}
-                  onPress={() => router.push(`/vendor/product-edit?id=${p.id}` as any)}
-                  style={({ pressed }) => [
-                    styles.productRow,
-                    index > 0 && styles.productRowBorder,
-                    pressed && { backgroundColor: colors.bg },
-                  ]}
+                  onPress={() => router.push(`/vendor/inventory?id=${p.id}` as any)}
+                  style={styles.secondaryActionBtn}
                 >
-                  <View style={styles.productRowTop}>
-                    <View style={styles.emojiThumb}>
-                      {imgSource && !brokenImages[p.id] ? (
-                        <Image
-                          source={imgSource}
-                          style={{ width: "100%", height: "100%", borderRadius: borderRadius.md }}
-                          resizeMode="cover"
-                          onError={() =>
-                            setBrokenImages((prev) => ({ ...prev, [p.id]: true }))
-                          }
-                        />
-                      ) : (
-                        <Text style={{ fontSize: 22 }}>{p.emoji}</Text>
-                      )}
-                    </View>
+                  <MaterialIcons name="inventory" size={14} color={colors.text} />
+                  <Text style={styles.secondaryActionText}>Tồn kho & đặt trước</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => router.push(`/vendor/product-edit?id=${p.id}` as any)}
+                  style={styles.manageActionBtn}
+                >
+                  <Text style={styles.manageActionText}>Quản lý →</Text>
+                </Pressable>
+              </View>
+            </Pressable>
+          );
+        }}
+      />
 
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={styles.productName} numberOfLines={1}>
-                      {p.name}
-                    </Text>
-                    <Text style={styles.productMeta}>
-                      {p.sku} · {p.category}
-                    </Text>
-                  </View>
-
-                  <View style={{ alignItems: "flex-end" }}>
-                    <Text style={styles.priceText}>
-                      {p.unitPriceVnd.toLocaleString("vi-VN")} ₫
-                    </Text>
-                    <Text style={styles.unitText}>/ {p.saleUnit}</Text>
-                  </View>
-                </View>
-
-                <View style={styles.stockAndStatusRow}>
-                  <View style={styles.stockBox}>
-                    <Text style={styles.stockLabel}>Tồn thực tế / Giữ chỗ</Text>
-                    <Text style={styles.stockValue}>
-                      {p.onHandQuantity.toLocaleString("vi-VN")} {p.saleUnit}{" "}
-                      <Text style={styles.stockSub}>
-                        (Giữ chỗ {p.reservedQuantity} {p.saleUnit})
-                      </Text>
-                    </Text>
-                  </View>
-
-                  <View style={styles.badgesGroup}>
-                    <StatusBadge status={p.reviewStatus} />
-                    <StatusBadge status={p.visibilityStatus} />
-                  </View>
-                </View>
-
-                <View style={styles.rowActions}>
-                  <Pressable
-                    onPress={() => router.push(`/vendor/inventory?id=${p.id}` as any)}
-                    style={styles.secondaryActionBtn}
-                  >
-                    <MaterialIcons name="inventory" size={14} color={colors.text} />
-                    <Text style={styles.secondaryActionText}>Tồn kho & đặt trước</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => router.push(`/vendor/product-edit?id=${p.id}` as any)}
-                    style={styles.manageActionBtn}
-                  >
-                    <Text style={styles.manageActionText}>Quản lý →</Text>
-                  </Pressable>
-                </View>
-              </Pressable>
-              );
-            })}
-          </View>
-        )}
-      </ScrollView>
+      {/* Extended FAB in Thumb Zone */}
+      <Pressable
+        onPress={() => router.push("/vendor/product-edit")}
+        accessibilityRole="button"
+        accessibilityLabel="Đăng bán sản phẩm mới"
+        style={({ pressed }) => [
+          styles.fab,
+          { bottom: Math.max(insets.bottom + 16, 20) },
+          pressed && { opacity: 0.9 },
+        ]}
+      >
+        <MaterialIcons name="add" size={20} color={colors.white} />
+        <Text style={styles.fabText}>Đăng bán</Text>
+      </Pressable>
     </View>
   );
 }
@@ -482,6 +516,14 @@ const styles = StyleSheet.create({
     padding: 14,
     gap: 10,
   },
+  productCard: {
+    backgroundColor: colors.panel,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 14,
+    gap: 10,
+  },
   productRowBorder: {
     borderTopWidth: 1,
     borderTopColor: colors.line,
@@ -583,5 +625,26 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: fontWeight.extrabold,
     color: colors.green,
+  },
+  fab: {
+    position: "absolute",
+    right: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    height: 48,
+    paddingHorizontal: 18,
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.green,
+    elevation: 4,
+    shadowColor: "#173d2c",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+  },
+  fabText: {
+    fontSize: 14,
+    fontWeight: fontWeight.bold,
+    color: colors.white,
   },
 });

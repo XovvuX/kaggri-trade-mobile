@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -7,8 +7,10 @@ import {
   Pressable,
   Modal,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialIcons } from "@expo/vector-icons";
 import {
@@ -93,10 +95,11 @@ const INITIAL_DISPUTES: DisputeItem[] = [
 export default function BuyerDisputeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ orderId?: string }>();
   const [disputes, setDisputes] = useState<DisputeItem[]>(INITIAL_DISPUTES);
   const [modalOpen, setModalOpen] = useState(false);
 
-  const [orderId, setOrderId] = useState("PO-20260917-8831");
+  const [orderId, setOrderId] = useState(params.orderId || "PO-20260917-8831");
   const [productName, setProductName] = useState("Bắp cải sạch Đà Lạt VietGAP");
   const [affectedQty, setAffectedQty] = useState("20");
   const [unit, setUnit] = useState("kg");
@@ -104,6 +107,13 @@ export default function BuyerDisputeScreen() {
   const [requestedSolution, setRequestedSolution] =
     useState<DisputeItem["requestedSolution"]>("refund_partial");
   const [description, setDescription] = useState("");
+
+  useEffect(() => {
+    if (params.orderId) {
+      setOrderId(params.orderId);
+      setModalOpen(true);
+    }
+  }, [params.orderId]);
 
   const handleSubmit = () => {
     if (!orderId.trim() || !productName.trim() || !description.trim()) {
@@ -207,7 +217,10 @@ export default function BuyerDisputeScreen() {
         animationType="slide"
         onRequestClose={() => setModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
           <View style={styles.modalCard}>
             <View style={styles.cardHeader}>
               <Text style={styles.modalTitle}>Gửi khiếu nại mới</Text>
@@ -218,6 +231,7 @@ export default function BuyerDisputeScreen() {
 
             <ScrollView
               showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
               contentContainerStyle={{ gap: 12, paddingBottom: 16 }}
             >
               <Input
@@ -299,7 +313,7 @@ export default function BuyerDisputeScreen() {
               </Pressable>
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );

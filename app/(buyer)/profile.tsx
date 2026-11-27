@@ -1,22 +1,29 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   Pressable,
-  ActivityIndicator,
+  Alert,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialIcons } from "@expo/vector-icons";
-import { colors, fontSize, fontWeight, spacing, borderRadius, serifFont } from "@/theme";
+import {
+  colors,
+  fontSize,
+  fontWeight,
+  spacing,
+  borderRadius,
+  serifFont,
+} from "@/theme";
 import { KaggriBrand } from "@/components/Header";
-import { Input } from "@/components/Input";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useAuthStore, mapKaggriUserToAppUser } from "@/stores/auth-store";
-import { authService } from "@/services";
-import { ApiError } from "@/services/api";
+import { useCartStore } from "@/stores/cart-store";
+import { authService, orderService } from "@/services";
+import { countBuyerOrdersByTab, type BuyerOrderTabKey } from "@/utils";
 
 export default function BuyerProfileScreen() {
   const router = useRouter();
@@ -26,19 +33,28 @@ export default function BuyerProfileScreen() {
   const updateUser = useAuthStore((s) => s.updateUser);
   const logout = useAuthStore((s) => s.logout);
   const switchRole = useAuthStore((s) => s.setRole);
-
-  const [fullName, setFullName] = useState(user?.name || "Nguyễn Minh Anh");
-  const [email, setEmail] = useState(user?.email || "demo.buyer@example.com");
-  const [phone, setPhone] = useState(user?.phone || "");
-  const [accountStatus, setAccountStatus] = useState(user?.accountStatus || "ACTIVE");
-  const [buyerType, setBuyerType] = useState<"INDIVIDUAL" | "BUSINESS">(
-    user?.buyerType || "BUSINESS"
+  const cartCount = useCartStore((s) => s.totalQty());
+  const [orderCounts, setOrderCounts] = useState<Partial<Record<BuyerOrderTabKey, number>>>(
+    {}
   );
-  const [businessName, setBusinessName] = useState(user?.company || "");
-  const [taxCode, setTaxCode] = useState(user?.taxCode || "");
-  const [saving, setSaving] = useState(false);
-  const [savedNotice, setSavedNotice] = useState("");
-  const [errorMsg, setErrorMsg] = useState("");
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!isAuthenticated) return;
+      let active = true;
+      orderService
+        .listBuyerOrders({ page: 1, limit: 50 })
+        .then((res) => {
+          if (active && res.items) {
+            setOrderCounts(countBuyerOrdersByTab(res.items));
+          }
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }, [isAuthenticated])
+  );
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -47,19 +63,9 @@ export default function BuyerProfileScreen() {
       .getMe()
       .then((me) => {
         if (!mounted) return;
-        const mapped = mapKaggriUserToAppUser(me, user?.token, user?.refreshToken);
-        updateUser(mapped);
-        setFullName(mapped.name);
-        setEmail(mapped.email);
-        setPhone(mapped.phone || "");
-        setAccountStatus(mapped.accountStatus || "ACTIVE");
-        setBuyerType(mapped.buyerType || "INDIVIDUAL");
-        setBusinessName(mapped.company || "");
-        setTaxCode(mapped.taxCode || "");
+        updateUser(mapKaggriUserToAppUser(me, user?.token, user?.refreshToken));
       })
-      .catch(() => {
-        // Keep cached store values if offline
-      });
+      .catch(() => {});
     return () => {
       mounted = false;
     };
@@ -102,6 +108,16 @@ export default function BuyerProfileScreen() {
               >
                 <Text style={styles.secondaryBtnText}>Tạo tài khoản mới</Text>
               </Pressable>
+              <Pressable
+                onPress={() => router.push("/auth/login?role=vendor")}
+                style={styles.vendorGuestLink}
+                hitSlop={6}
+              >
+                <MaterialIcons name="storefront" size={16} color={colors.green} />
+                <Text style={styles.vendorGuestLinkText}>
+                  Dành cho Nhà vườn & HTX: Kênh Nhà cung cấp →
+                </Text>
+              </Pressable>
             </View>
           </View>
         </View>
@@ -109,288 +125,281 @@ export default function BuyerProfileScreen() {
     );
   }
 
-  const handleSave = async () => {
-    setSaving(true);
-    setErrorMsg("");
-    setSavedNotice("");
-    try {
-      await authService.updateMe({
-        fullName: fullName.trim(),
-        phone: phone.trim() || undefined,
-      });
-      await authService.updateBuyerProfile({
-        buyerType,
-        companyName: businessName.trim() || undefined,
-        taxCode: taxCode.trim() || undefined,
-      });
-      const me = await authService.getMe();
-      updateUser(mapKaggriUserToAppUser(me, user?.token, user?.refreshToken));
-      setSavedNotice("Đã lưu thông tin hồ sơ lên hệ thống Kaggri.");
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 0) {
-        updateUser({
-          name: fullName.trim(),
-          phone: phone.trim(),
-          buyerType,
-          company: businessName.trim(),
-          taxCode: taxCode.trim(),
-        });
-        setSavedNotice("Đã lưu thông tin hồ sơ (chế độ ngoại tuyến).");
-      } else if (err instanceof ApiError) {
-        setErrorMsg(err.message);
-      } else {
-        setErrorMsg("Không thể cập nhật hồ sơ. Vui lòng thử lại.");
-      }
-    } finally {
-      setSaving(false);
-      setTimeout(() => setSavedNotice(""), 3500);
-    }
+  const displayName = user?.name || "Nguyễn Minh Anh";
+  const buyerTypeLabel =
+    user?.buyerType === "INDIVIDUAL" ? "Cá nhân" : "Doanh nghiệp / Đại lý";
+
+  const handleLogout = () => {
+    Alert.alert("Đăng xuất", "Bạn chắc chắn muốn đăng xuất khỏi tài khoản này?", [
+      { text: "Hủy", style: "cancel" },
+      {
+        text: "Đăng xuất",
+        style: "destructive",
+        onPress: async () => {
+          await authService.logout();
+          logout();
+          router.replace("/auth/login");
+        },
+      },
+    ]);
   };
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      {/* Site Header */}
+      {/* Compact Header */}
       <View style={styles.siteHeader}>
         <KaggriBrand compact />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <StatusBadge status="ACTIVE" label={user?.role === "vendor" ? "VENDOR" : "BUYER"} />
-          <Pressable
-            onPress={async () => {
-              await authService.logout();
-              logout();
-              router.replace("/auth/login");
-            }}
-            style={styles.headerBtn}
-          >
-            <Text style={styles.headerBtnText}>Đăng xuất</Text>
-          </Pressable>
-        </View>
+        <Pressable
+          onPress={() => router.push("/buyer/cart")}
+          style={styles.iconBtn}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Giỏ hàng"
+        >
+          <MaterialIcons name="shopping-bag" size={20} color={colors.dark} />
+          {cartCount > 0 && (
+            <View style={styles.cartBadge}>
+              <Text style={styles.cartBadgeText}>{cartCount}</Text>
+            </View>
+          )}
+        </Pressable>
       </View>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 90 }]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: insets.bottom + 90 },
+        ]}
       >
-        {/* Title Section matching Kaggri Title component */}
-        <View style={styles.pageTitle}>
-          <Text style={styles.eyebrow}>TÀI KHOẢN CỦA TÔI</Text>
-          <Text style={styles.h1}>Hồ sơ cá nhân</Text>
-          <Text style={styles.subtitle}>
-            Quản lý thông tin liên hệ và thông tin giao dịch trên Kaggri.
-          </Text>
+        {/* User Summary Card (Tap to edit profile) */}
+        <Pressable
+          onPress={() => router.push("/buyer/profile-edit" as any)}
+          accessibilityRole="button"
+          accessibilityLabel="Xem và chỉnh sửa hồ sơ cá nhân"
+          style={({ pressed }) => [styles.userCard, pressed && { opacity: 0.92 }]}
+        >
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>
+              {displayName.slice(0, 1).toUpperCase()}
+            </Text>
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.userName} numberOfLines={1}>
+              {displayName}
+            </Text>
+            <Text style={styles.userMeta} numberOfLines={1}>
+              {buyerTypeLabel} · {user?.company || user?.email}
+            </Text>
+          </View>
+          <View style={styles.editIconPill}>
+            <MaterialIcons name="edit" size={16} color={colors.green} />
+          </View>
+        </Pressable>
+
+        {/* Order Quick Shortcuts (Shopee-style 4 icons) */}
+        <View style={styles.panel}>
+          <View style={styles.panelHeadBetween}>
+            <Text style={styles.panelTitle}>Đơn mua của tôi</Text>
+            <Pressable
+              onPress={() => router.push("/(buyer)/orders")}
+              hitSlop={6}
+              style={styles.seeAllBtn}
+            >
+              <Text style={styles.seeAllText}>Xem tất cả</Text>
+              <MaterialIcons name="chevron-right" size={16} color={colors.muted} />
+            </Pressable>
+          </View>
+
+          <View style={styles.shortcutWrap}>
+            <View style={styles.shortcutConnector} />
+            <View style={styles.shortcutRow}>
+              {[
+                {
+                  icon: "payments" as const,
+                  label: "Chờ thanh toán",
+                  tab: "AWAITING_PAYMENT" as BuyerOrderTabKey,
+                  urgent: true,
+                },
+                {
+                  icon: "inventory-2" as const,
+                  label: "Đang chuẩn bị",
+                  tab: "PREPARING" as BuyerOrderTabKey,
+                  urgent: false,
+                },
+                {
+                  icon: "local-shipping" as const,
+                  label: "Đang giao",
+                  tab: "SHIPPING" as BuyerOrderTabKey,
+                  urgent: false,
+                },
+                {
+                  icon: "check-circle-outline" as const,
+                  label: "Hoàn tất",
+                  tab: "COMPLETED" as BuyerOrderTabKey,
+                  urgent: false,
+                },
+              ].map((item, idx) => {
+                const count = orderCounts[item.tab] ?? 0;
+                const badgeText = count > 99 ? "99+" : String(count);
+                return (
+                  <Pressable
+                    key={idx}
+                    onPress={() => router.push(`/(buyer)/orders?tab=${item.tab}` as any)}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      count > 0 ? `${item.label}, ${count} đơn` : item.label
+                    }
+                    style={({ pressed }) => [
+                      styles.shortcutItem,
+                      pressed && { opacity: 0.75 },
+                    ]}
+                  >
+                    <View style={styles.shortcutIconBox}>
+                      <MaterialIcons name={item.icon} size={22} color={colors.green} />
+                      {count > 0 && (
+                        <View
+                          style={[
+                            styles.shortcutBadge,
+                            item.urgent && { backgroundColor: colors.danger },
+                          ]}
+                        >
+                          <Text style={styles.shortcutBadgeText}>{badgeText}</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text style={styles.shortcutLabel} numberOfLines={2}>
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
         </View>
 
-        {savedNotice ? (
-          <View style={styles.noticeBox}>
-            <MaterialIcons name="check-circle" size={16} color={colors.green} />
-            <Text style={styles.noticeText}>{savedNotice}</Text>
-          </View>
-        ) : null}
-
-        {errorMsg ? (
-          <View style={[styles.noticeBox, { backgroundColor: colors.badgeRedBg, borderColor: "#ebcfc6" }]}>
-            <MaterialIcons name="error-outline" size={16} color={colors.badgeRedText} />
-            <Text style={[styles.noticeText, { color: colors.badgeRedText }]}>{errorMsg}</Text>
-          </View>
-        ) : null}
-
-        {/* Profile Panel matching .profile-panel in Kaggri-Trade */}
-        <View style={styles.profilePanel}>
-          <View style={styles.profileBanner}>
-            <View style={styles.profileAvatar}>
-              <Text style={styles.profileAvatarText}>
-                {(fullName || "K").slice(0, 1).toUpperCase()}
-              </Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.profileName}>{fullName}</Text>
-              <Text style={styles.profileEmail}>{email}</Text>
-            </View>
-            <StatusBadge status="APPROVED" label="BUYER" />
-          </View>
-
-          <View style={styles.formStack}>
-            <Input
-              label="Họ và tên"
-              value={fullName}
-              onChangeText={setFullName}
-            />
-            <Input
-              label="Email"
-              value={email}
-              editable={false}
-              style={{ backgroundColor: "#f3f5ef", color: colors.muted }}
-            />
-            <Input
-              label="Số điện thoại"
-              value={phone}
-              onChangeText={setPhone}
-              keyboardType="phone-pad"
-            />
-            <Input
-              label="Trạng thái tài khoản"
-              value={accountStatus}
-              editable={false}
-              style={{ backgroundColor: "#f3f5ef", color: colors.badgeGreenText, fontWeight: "700" }}
-            />
-
-            <View>
-              <Text style={styles.fieldLabel}>Hình thức mua hàng</Text>
-              <View style={styles.buyerTypeRow}>
-                <Pressable
-                  onPress={() => setBuyerType("INDIVIDUAL")}
-                  style={[
-                    styles.buyerTypeBtn,
-                    buyerType === "INDIVIDUAL" && styles.buyerTypeBtnActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.buyerTypeText,
-                      buyerType === "INDIVIDUAL" && styles.buyerTypeTextActive,
-                    ]}
-                  >
-                    Cá nhân
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => setBuyerType("BUSINESS")}
-                  style={[
-                    styles.buyerTypeBtn,
-                    buyerType === "BUSINESS" && styles.buyerTypeBtnActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.buyerTypeText,
-                      buyerType === "BUSINESS" && styles.buyerTypeTextActive,
-                    ]}
-                  >
-                    Doanh nghiệp / đại lý
-                  </Text>
-                </Pressable>
+        {/* 2x2 Utility Icon Grid */}
+        <View style={styles.panel}>
+          <Text style={styles.panelTitle}>Tiện ích thu mua</Text>
+          <View style={styles.grid2x2}>
+            <Pressable
+              onPress={() => router.push("/buyer/cart")}
+              style={styles.gridTile}
+              accessibilityRole="button"
+            >
+              <View style={styles.tileIconBox}>
+                <MaterialIcons name="shopping-bag" size={20} color={colors.green} />
               </View>
-            </View>
-
-            <Input
-              label="Tên doanh nghiệp"
-              value={businessName}
-              onChangeText={setBusinessName}
-              placeholder="Công ty / đại lý thu mua"
-            />
-            <Input
-              label="Mã số thuế"
-              value={taxCode}
-              onChangeText={setTaxCode}
-              placeholder="0312345678"
-              keyboardType="numeric"
-            />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.tileTitle}>Giỏ hàng</Text>
+                <Text style={styles.tileSub}>
+                  {cartCount > 0 ? `${cartCount} sản phẩm` : "Đang trống"}
+                </Text>
+              </View>
+            </Pressable>
 
             <Pressable
-              onPress={handleSave}
-              disabled={saving}
-              style={({ pressed }) => [
-                styles.primaryBtn,
-                pressed && { opacity: 0.9 },
-                saving && { opacity: 0.6 },
-              ]}
+              onPress={() => router.push("/buyer/subscriptions" as any)}
+              style={styles.gridTile}
+              accessibilityRole="button"
             >
-              {saving ? (
-                <ActivityIndicator color={colors.white} size="small" />
-              ) : (
-                <Text style={styles.primaryBtnText}>Cập nhật hồ sơ</Text>
-              )}
+              <View style={styles.tileIconBox}>
+                <MaterialIcons name="event-repeat" size={20} color={colors.green} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.tileTitle}>Đơn định kỳ</Text>
+                <Text style={styles.tileSub}>Lịch giao tuần</Text>
+              </View>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push("/buyer/dispute" as any)}
+              style={styles.gridTile}
+              accessibilityRole="button"
+            >
+              <View style={[styles.tileIconBox, { backgroundColor: colors.badgeAmberBg }]}>
+                <MaterialIcons name="report-problem" size={20} color={colors.amber} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.tileTitle}>Khiếu nại</Text>
+                <Text style={styles.tileSub}>Xử lý sự cố</Text>
+              </View>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push("/buyer/profile-edit" as any)}
+              style={styles.gridTile}
+              accessibilityRole="button"
+            >
+              <View style={styles.tileIconBox}>
+                <MaterialIcons name="business" size={20} color={colors.green} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.tileTitle}>Hồ sơ DN</Text>
+                <Text style={styles.tileSub}>MST & VAT</Text>
+              </View>
             </Pressable>
           </View>
         </View>
 
-        {/* Quick Workspace Navigation Panel */}
-        <View style={styles.panel}>
-          <Text style={styles.panelTitle}>Tiện ích giao dịch</Text>
-
-          <Pressable
-            onPress={() => router.push("/(buyer)/orders")}
-            style={styles.menuRow}
-          >
-            <View style={styles.menuIcon}>
-              <MaterialIcons name="receipt-long" size={18} color={colors.green} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.menuLabel}>Đơn hàng & Vận đơn B2B</Text>
-              <Text style={styles.menuSub}>Theo dõi tiến độ giao nhận và hóa đơn VAT</Text>
-            </View>
-            <MaterialIcons name="chevron-right" size={20} color={colors.muted} />
-          </Pressable>
-
-          <Pressable
-            onPress={() => router.push("/buyer/cart")}
-            style={[styles.menuRow, styles.menuRowBorder]}
-          >
-            <View style={styles.menuIcon}>
-              <MaterialIcons name="shopping-bag" size={18} color={colors.green} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.menuLabel}>Giỏ hàng thu mua</Text>
-              <Text style={styles.menuSub}>Xem các lô nông sản đã chọn</Text>
-            </View>
-            <MaterialIcons name="chevron-right" size={20} color={colors.muted} />
-          </Pressable>
-
-          <Pressable
-            onPress={() => router.push("/buyer/subscriptions" as any)}
-            style={[styles.menuRow, styles.menuRowBorder]}
-          >
-            <View style={styles.menuIcon}>
-              <MaterialIcons name="event-repeat" size={18} color={colors.green} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.menuLabel}>Đơn giao định kỳ</Text>
-              <Text style={styles.menuSub}>Quản lý lịch thu mua lặp lại theo tuần</Text>
-            </View>
-            <MaterialIcons name="chevron-right" size={20} color={colors.muted} />
-          </Pressable>
-
-          <Pressable
-            onPress={() => router.push("/buyer/dispute" as any)}
-            style={[styles.menuRow, styles.menuRowBorder]}
-          >
-            <View style={styles.menuIcon}>
-              <MaterialIcons name="report-problem" size={18} color={colors.green} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.menuLabel}>Khiếu nại & Tranh chấp</Text>
-              <Text style={styles.menuSub}>Gửi yêu cầu xử lý sự cố giao nhận</Text>
-            </View>
-            <MaterialIcons name="chevron-right" size={20} color={colors.muted} />
-          </Pressable>
-
-          <Pressable
-            onPress={() => {
+        {/* Vendor Workspace Banner */}
+        <Pressable
+          onPress={() => {
+            if (user?.role === "vendor") {
               switchRole("vendor");
               router.replace("/(vendor)");
-            }}
-            style={[styles.menuRow, styles.menuRowBorder]}
-          >
-            <View style={[styles.menuIcon, { backgroundColor: colors.badgeAmberBg }]}>
-              <MaterialIcons name="storefront" size={18} color={colors.badgeAmberText} />
+              return;
+            }
+            Alert.alert(
+              "Chuyển sang Kênh Nhà cung cấp",
+              "Tài khoản hiện tại đang ở vai trò Người mua. Vui lòng đăng nhập hoặc đăng ký tài khoản Nhà cung cấp (Nhà vườn / HTX) để quản lý bán hàng.",
+              [
+                { text: "Đóng", style: "cancel" },
+                {
+                  text: "Đăng ký NCC",
+                  onPress: () => router.push("/auth/register?role=vendor"),
+                },
+                {
+                  text: "Đăng nhập NCC",
+                  onPress: () => router.push("/auth/login?role=vendor"),
+                },
+              ]
+            );
+          }}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.vendorBanner, pressed && { opacity: 0.92 }]}
+        >
+          <View style={styles.vendorIconBox}>
+            <MaterialIcons name="storefront" size={22} color={colors.badgeAmberText} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Text style={styles.vendorTitle}>Kênh Nhà cung cấp</Text>
+              <StatusBadge status="ACTIVE" label="BÁN HÀNG" />
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.menuLabel}>Chuyển sang Kênh Nhà cung cấp</Text>
-              <Text style={styles.menuSub}>Đăng bán nông sản và quản lý tồn kho trên Kaggri</Text>
-            </View>
-            <MaterialIcons name="arrow-forward" size={18} color={colors.green} />
-          </Pressable>
-        </View>
+            <Text style={styles.vendorSub}>
+              Đăng bán nông sản và quản lý tồn kho từ vườn trên Kaggri
+            </Text>
+          </View>
+          <MaterialIcons name="chevron-right" size={22} color={colors.muted} />
+        </Pressable>
+
+        {/* Logout Row */}
+        <Pressable
+          onPress={handleLogout}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.logoutRow, pressed && { opacity: 0.85 }]}
+        >
+          <MaterialIcons name="logout" size={18} color={colors.danger} />
+          <Text style={styles.logoutRowText}>Đăng xuất tài khoản</Text>
+        </Pressable>
       </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg,
-  },
+  container: { flex: 1, backgroundColor: colors.bg },
   siteHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -403,203 +412,249 @@ const styles = StyleSheet.create({
   },
   headerBtn: {
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: borderRadius.md,
     borderWidth: 1,
-    borderColor: "#d8ded3",
-    backgroundColor: colors.panel,
+    borderColor: colors.inputBorder,
   },
   headerBtnText: {
-    fontSize: 11,
+    fontSize: fontSize["label-md"],
     fontWeight: fontWeight.bold,
     color: colors.text,
+  },
+  iconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.bg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cartBadge: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: colors.green,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 3,
+  },
+  cartBadgeText: {
+    color: colors.white,
+    fontSize: 10,
+    fontWeight: fontWeight.bold,
   },
   scrollContent: {
     padding: spacing.gutter,
     gap: 14,
   },
-  pageTitle: {
-    gap: 4,
-  },
-  eyebrow: {
-    fontSize: 9.5,
-    fontWeight: fontWeight.bold,
-    color: colors.eyebrow,
-    letterSpacing: 1.4,
-  },
-  h1: {
-    fontFamily: serifFont,
-    fontSize: 25,
-    color: colors.dark,
-  },
-  subtitle: {
-    fontSize: 12,
-    color: colors.muted,
-    lineHeight: 18,
-  },
-  noticeBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    borderRadius: borderRadius.md,
-    backgroundColor: "#f7f4e9",
-    borderWidth: 1,
-    borderColor: "#e6dec8",
-  },
-  noticeText: {
-    fontSize: 12,
-    fontWeight: fontWeight.semibold,
-    color: "#6b5937",
-  },
-  profilePanel: {
-    backgroundColor: colors.panel,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: colors.line,
-    padding: 16,
-    gap: 16,
-  },
-  profileBanner: {
+  userCard: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    paddingBottom: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: "#edf0e9",
+    backgroundColor: colors.dark,
+    borderRadius: borderRadius.lg,
+    padding: 16,
   },
-  profileAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.green,
+  avatar: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: colors.greenSoft,
     alignItems: "center",
     justifyContent: "center",
   },
-  profileAvatarText: {
-    fontFamily: serifFont,
-    fontSize: 19,
-    fontWeight: fontWeight.bold,
-    color: colors.white,
-  },
-  profileName: {
-    fontSize: 15,
+  avatarText: {
+    fontSize: 20,
     fontWeight: fontWeight.extrabold,
     color: colors.dark,
   },
-  profileEmail: {
-    fontSize: 12,
-    color: colors.muted,
-    marginTop: 2,
-  },
-  formStack: {
-    gap: 12,
-  },
-  fieldLabel: {
-    fontSize: 11,
-    fontWeight: fontWeight.bold,
-    color: "#516153",
-    marginBottom: 6,
-  },
-  buyerTypeRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  buyerTypeBtn: {
-    flex: 1,
-    height: 38,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.inputBorder,
-    backgroundColor: colors.panel,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  buyerTypeBtnActive: {
-    backgroundColor: colors.greenSoft,
-    borderColor: colors.green,
-  },
-  buyerTypeText: {
-    fontSize: 12,
-    fontWeight: fontWeight.semibold,
-    color: colors.muted,
-  },
-  buyerTypeTextActive: {
-    color: colors.dark,
-    fontWeight: fontWeight.bold,
-  },
-  primaryBtn: {
-    height: 40,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.green,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
-    paddingHorizontal: 16,
-    marginTop: 4,
-  },
-  primaryBtnText: {
-    fontSize: 12,
-    fontWeight: fontWeight.bold,
+  userName: {
+    fontFamily: serifFont,
+    fontSize: 19,
     color: colors.white,
   },
-  secondaryBtn: {
-    height: 40,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.panel,
-    borderWidth: 1,
-    borderColor: "#d8ded3",
+  userMeta: {
+    fontSize: fontSize["body-sm"],
+    color: colors.primaryFixedDim,
+    marginTop: 2,
+  },
+  editIconPill: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.greenSoft,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 16,
-  },
-  secondaryBtnText: {
-    fontSize: 12,
-    fontWeight: fontWeight.bold,
-    color: colors.text,
   },
   panel: {
     backgroundColor: colors.panel,
     borderRadius: borderRadius.lg,
     borderWidth: 1,
     borderColor: colors.line,
-    padding: 16,
+    padding: 14,
+    gap: 12,
   },
-  panelTitle: {
-    fontSize: 14,
-    fontWeight: fontWeight.extrabold,
-    color: colors.dark,
-    marginBottom: 10,
-  },
-  menuRow: {
+  panelHeadBetween: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingVertical: 10,
+    justifyContent: "space-between",
   },
-  menuRowBorder: {
-    borderTopWidth: 1,
-    borderTopColor: "#edf0e9",
+  panelTitle: {
+    fontSize: fontSize["title-sm"],
+    fontWeight: fontWeight.extrabold,
+    color: colors.dark,
   },
-  menuIcon: {
-    width: 34,
-    height: 34,
+  seeAllBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  seeAllText: {
+    fontSize: fontSize["label-md"],
+    fontWeight: fontWeight.semibold,
+    color: colors.muted,
+  },
+  shortcutWrap: {
+    position: "relative",
+  },
+  shortcutConnector: {
+    position: "absolute",
+    top: 22,
+    left: "12%",
+    right: "12%",
+    height: 1.5,
+    backgroundColor: colors.line,
+  },
+  shortcutRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 6,
+  },
+  shortcutItem: {
+    flex: 1,
+    alignItems: "center",
+    gap: 6,
+  },
+  shortcutIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: colors.greenSoft,
+    borderWidth: 2,
+    borderColor: colors.panel,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  shortcutBadge: {
+    position: "absolute",
+    top: -6,
+    right: -6,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: colors.green,
+    borderWidth: 1.5,
+    borderColor: colors.panel,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+  },
+  shortcutBadgeText: {
+    color: colors.white,
+    fontSize: 10,
+    fontWeight: fontWeight.extrabold,
+  },
+  shortcutLabel: {
+    fontSize: fontSize["label-sm"],
+    fontWeight: fontWeight.semibold,
+    color: colors.text,
+    textAlign: "center",
+    lineHeight: 15,
+  },
+  grid2x2: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  gridTile: {
+    width: "48%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: colors.bg,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 11,
+  },
+  tileIconBox: {
+    width: 36,
+    height: 36,
     borderRadius: borderRadius.md,
     backgroundColor: colors.greenSoft,
     alignItems: "center",
     justifyContent: "center",
   },
-  menuLabel: {
-    fontSize: 13,
+  tileTitle: {
+    fontSize: fontSize["label-lg"],
     fontWeight: fontWeight.bold,
     color: colors.dark,
   },
-  menuSub: {
-    fontSize: 11,
+  tileSub: {
+    fontSize: fontSize["label-sm"],
+    color: colors.muted,
+    marginTop: 1,
+  },
+  vendorBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: colors.panel,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 14,
+  },
+  vendorIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.badgeAmberBg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  vendorTitle: {
+    fontSize: fontSize["title-sm"],
+    fontWeight: fontWeight.extrabold,
+    color: colors.dark,
+  },
+  vendorSub: {
+    fontSize: fontSize["body-sm"],
     color: colors.muted,
     marginTop: 2,
+    lineHeight: 17,
+  },
+  logoutRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    minHeight: 46,
+    backgroundColor: colors.panel,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.errorContainer,
+  },
+  logoutRowText: {
+    fontSize: fontSize["label-lg"],
+    fontWeight: fontWeight.bold,
+    color: colors.danger,
   },
   guestWrap: {
     flex: 1,
@@ -608,39 +663,84 @@ const styles = StyleSheet.create({
   },
   guestCard: {
     backgroundColor: colors.panel,
-    borderRadius: borderRadius.lg,
+    borderRadius: borderRadius.xl,
     borderWidth: 1,
     borderColor: colors.line,
-    padding: 22,
-    gap: 8,
+    padding: 24,
+    alignItems: "center",
+    gap: 10,
   },
   guestIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: colors.greenSoft,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 4,
   },
   guestEyebrow: {
-    fontSize: 9.5,
+    fontSize: fontSize["label-sm"],
     fontWeight: fontWeight.bold,
     color: colors.eyebrow,
     letterSpacing: 1.4,
   },
   guestTitle: {
     fontFamily: serifFont,
-    fontSize: 24,
+    fontSize: 22,
     color: colors.dark,
+    textAlign: "center",
   },
   guestDesc: {
-    fontSize: 12,
+    fontSize: fontSize["body-sm"],
     color: colors.muted,
-    lineHeight: 18,
+    textAlign: "center",
+    lineHeight: 19,
   },
   guestActions: {
-    gap: 8,
+    width: "100%",
+    gap: 10,
     marginTop: 8,
+  },
+  primaryBtn: {
+    minHeight: 46,
+    backgroundColor: colors.green,
+    borderRadius: borderRadius.md,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  primaryBtnText: {
+    color: colors.white,
+    fontSize: fontSize["label-lg"],
+    fontWeight: fontWeight.bold,
+  },
+  secondaryBtn: {
+    minHeight: 46,
+    backgroundColor: colors.panel,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.inputBorder,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  secondaryBtnText: {
+    color: colors.text,
+    fontSize: fontSize["label-lg"],
+    fontWeight: fontWeight.bold,
+  },
+  vendorGuestLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 8,
+    marginTop: 2,
+  },
+  vendorGuestLinkText: {
+    fontSize: fontSize["label-md"],
+    fontWeight: fontWeight.bold,
+    color: colors.green,
   },
 });

@@ -54,7 +54,7 @@ const INITIAL_MESSAGES: ChatMessage[] = [
     sender: "vendor",
     senderName: "HTX Lạc Dương (Báo giá B2B)",
     timestamp: "08:25",
-    text: "Gửi anh Tuấn bảng báo giá sỉ chính thức có bảo chứng ký quỹ Escrow VOVU.",
+    text: "Gửi anh Tuấn bảng báo giá sỉ chính thức có bảo chứng ký quỹ Escrow Kaggri.",
     hasQuoteCard: true,
   },
 ];
@@ -201,6 +201,12 @@ export default function VendorChatScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.streamContent}
         >
+          <View style={styles.mockBanner}>
+            <MaterialIcons name="info-outline" size={15} color={colors.badgeAmberText} />
+            <Text style={styles.mockBannerText}>
+              Dữ liệu mô phỏng cục bộ — Phòng đàm phán đang chờ API Backend.
+            </Text>
+          </View>
           {/* Date Divider */}
           <View style={styles.dateDivider}>
             <Text style={styles.dateDividerText}>Hôm nay, 16 Tháng 10, 2026</Text>
@@ -722,5 +728,22 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     ...shadows.sm,
+  },
+  mockBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: colors.badgeAmberBg,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: "#eadcc3",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  mockBannerText: {
+    flex: 1,
+    fontSize: 11.5,
+    color: colors.badgeAmberText,
+    fontWeight: fontWeight.semibold,
   },
 });

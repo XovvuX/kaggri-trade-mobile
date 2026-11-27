@@ -7,6 +7,8 @@ import {
   Pressable,
   Modal,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -242,7 +244,10 @@ export default function BuyerSubscriptionsScreen() {
         animationType="slide"
         onRequestClose={() => setModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
           <View style={styles.modalCard}>
             <View style={styles.cardHeader}>
               <Text style={styles.modalTitle}>Tạo lịch giao định kỳ</Text>
@@ -250,7 +255,10 @@ export default function BuyerSubscriptionsScreen() {
                 <MaterialIcons name="close" size={20} color={colors.muted} />
               </Pressable>
             </View>
-            <ScrollView contentContainerStyle={{ gap: 10 }}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ gap: 10 }}
+            >
               <Input
                 label="Nhà cung cấp"
                 value={vendorName}
@@ -295,7 +303,7 @@ export default function BuyerSubscriptionsScreen() {
               </Pressable>
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );

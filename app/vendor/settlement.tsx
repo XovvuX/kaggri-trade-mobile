@@ -177,7 +177,7 @@ export default function VendorSettlementScreen() {
             <MaterialIcons name="picture-as-pdf" size={22} color={colors.primary} />
           </Pressable>
           <Pressable
-            onPress={() => Alert.alert("Trợ giúp đối soát", "Tổng đài Kế toán VOVU: 1900 6868 (Ext 2)")}
+            onPress={() => Alert.alert("Trợ giúp đối soát", "Tổng đài Kế toán Kaggri: 1900 6868 (Ext 2)")}
             style={styles.iconBtn}
             hitSlop={8}
           >
@@ -213,6 +213,12 @@ export default function VendorSettlementScreen() {
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+        <View style={styles.mockBanner}>
+          <MaterialIcons name="info-outline" size={16} color={colors.badgeAmberText} />
+          <Text style={styles.mockBannerText}>
+            Dữ liệu mô phỏng cục bộ — Ví & Đối soát đang chờ API Backend.
+          </Text>
+        </View>
         {/* 1. HTX Hero Wallet & Escrow Balance Card */}
         <View style={styles.heroCard}>
           <View style={styles.heroTopRow}>
@@ -253,7 +259,7 @@ export default function VendorSettlementScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                  <Text style={styles.escrowTrustTitle}>Bảo chứng ký quỹ Escrow VOVU</Text>
+                  <Text style={styles.escrowTrustTitle}>Bảo chứng ký quỹ Escrow Kaggri</Text>
                   <View style={styles.transitBadge}>
                     <Text style={styles.transitBadgeText}>4 xe đang giao</Text>
                   </View>
@@ -488,7 +494,7 @@ export default function VendorSettlementScreen() {
                       <Text style={styles.breakdownVal}>+{tx.grossAmount?.toLocaleString("vi-VN")}₫</Text>
                     </View>
                     <View style={styles.breakdownRow}>
-                      <Text style={styles.breakdownLabel}>Phí nền tảng VOVU (5%):</Text>
+                      <Text style={styles.breakdownLabel}>Phí nền tảng Kaggri (5%):</Text>
                       <Text style={[styles.breakdownVal, { color: colors.error }]}>
                         {tx.platformFee?.toLocaleString("vi-VN")}₫
                       </Text>
@@ -566,7 +572,7 @@ export default function VendorSettlementScreen() {
             <MaterialIcons name="support-agent" size={24} color={colors.primary} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.supportTitle}>Ban Đối Soát & Kế Toán Sàn VOVU</Text>
+            <Text style={styles.supportTitle}>Ban Đối Soát & Kế Toán Sàn Kaggri</Text>
             <Text style={styles.supportDesc}>
               Thắc mắc về biên bản trạm cân hoặc sai lệch trọng lượng thực tế? Đội ngũ kế toán hỗ trợ trực tiếp hợp tác xã.
             </Text>
@@ -579,11 +585,11 @@ export default function VendorSettlementScreen() {
                 <Text style={styles.supportPhoneText}>1900 6868 (Máy lẻ 2)</Text>
               </Pressable>
               <Pressable
-                onPress={() => Linking.openURL("mailto:ketoan@vovu.vn")}
+                onPress={() => Linking.openURL("mailto:ketoan@kaggri.vn")}
                 style={styles.supportMailBtn}
               >
                 <MaterialIcons name="mail" size={14} color={colors.onSurfaceVariant} />
-                <Text style={styles.supportMailText}>ketoan@vovu.vn</Text>
+                <Text style={styles.supportMailText}>ketoan@kaggri.vn</Text>
               </Pressable>
             </View>
           </View>
@@ -1097,4 +1103,21 @@ const styles = StyleSheet.create({
     ...shadows.md,
   },
   submitWithdrawText: { fontSize: fontSize["label-lg"], fontWeight: fontWeight.bold, color: colors.onPrimary },
+  mockBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: colors.badgeAmberBg,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: "#eadcc3",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  mockBannerText: {
+    flex: 1,
+    fontSize: 11.5,
+    color: colors.badgeAmberText,
+    fontWeight: fontWeight.semibold,
+  },
 });
