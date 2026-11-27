@@ -1,24 +1,24 @@
 
 {
   "expo": {
-    "name": "vovu",
-    "slug": "vovu",
+    "name": "Kaggri-Trade",
+    "slug": "kaggri-trade",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "scheme": "vovu",
+    "scheme": "kaggri-trade",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.vovu.app"
+      "bundleIdentifier": "com.kaggritrade.app"
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundColor": "#0d623b",
+        "backgroundColor": "#24583f",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "package": "com.vovu.app"
+      "package": "com.kaggritrade.app"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -32,7 +32,7 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#0d623b"
+          "backgroundColor": "#24583f"
         }
       ]
     ]
