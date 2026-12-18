@@ -289,7 +289,10 @@ export default function VendorOrderDetailScreen() {
           {/* Bottom Actions based on VendorOrderStatus */}
           {(order.status === "AWAITING_CONFIRMATION" ||
             order.status === "PAID" ||
-            order.status === "PREPARING") && (
+            order.status === "FINANCIAL_AUTHORIZED" ||
+            order.status === "PREPARING" ||
+            order.status === "READY_TO_SHIP" ||
+            order.status === "SHIPPED") && (
             <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom + 8, 12) }]}>
               {order.status === "AWAITING_CONFIRMATION" ? (
                 <>
@@ -310,7 +313,8 @@ export default function VendorOrderDetailScreen() {
                 </>
               ) : null}
 
-              {order.status === "PAID" ? (
+              {order.status === "PAID" ||
+              order.status === "FINANCIAL_AUTHORIZED" ? (
                 <Pressable
                   style={styles.acceptBtn}
                   disabled={actionLoading}
@@ -360,6 +364,44 @@ export default function VendorOrderDetailScreen() {
                     )}
                   </Pressable>
                 </>
+              ) : null}
+
+              {order.status === "READY_TO_SHIP" ? (
+                <Pressable
+                  style={styles.acceptBtn}
+                  disabled={actionLoading}
+                  onPress={() =>
+                    runAction(
+                      () => vendorOrderService.ship(order.id),
+                      "Đã bàn giao đơn hàng cho vận chuyển (SHIPPED)."
+                    )
+                  }
+                >
+                  {actionLoading ? (
+                    <ActivityIndicator size="small" color={colors.onPrimary} />
+                  ) : (
+                    <Text style={styles.acceptBtnText}>Giao vận chuyển</Text>
+                  )}
+                </Pressable>
+              ) : null}
+
+              {order.status === "SHIPPED" ? (
+                <Pressable
+                  style={styles.acceptBtn}
+                  disabled={actionLoading}
+                  onPress={() =>
+                    runAction(
+                      () => vendorOrderService.deliver(order.id),
+                      "Đã xác nhận giao hàng tới điểm nhận (DELIVERED)."
+                    )
+                  }
+                >
+                  {actionLoading ? (
+                    <ActivityIndicator size="small" color={colors.onPrimary} />
+                  ) : (
+                    <Text style={styles.acceptBtnText}>Xác nhận đã giao</Text>
+                  )}
+                </Pressable>
               ) : null}
             </View>
           )}

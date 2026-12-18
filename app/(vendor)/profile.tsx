@@ -204,6 +204,18 @@ export default function VendorProfileScreen() {
           <Text style={styles.panelTitle}>Tiện ích mở rộng</Text>
           {[
             {
+              icon: "credit-score" as const,
+              title: "Tín dụng & Gia hạn khách mua",
+              desc: "Duyệt hồ sơ hạn mức, khóa/mở hạn mức và xử lý gia hạn công nợ",
+              onPress: () => router.push("/vendor/credit" as any),
+            },
+            {
+              icon: "tune" as const,
+              title: "Chính sách thanh toán công nợ",
+              desc: "Cấu hình đặt cọc, mua chịu một phần và mua chịu toàn bộ",
+              onPress: () => router.push("/vendor/payment-policy" as any),
+            },
+            {
               icon: "event-repeat" as const,
               title: "Đề xuất đơn định kỳ",
               desc: "Phê duyệt hoặc đề xuất lại giá cho lịch giao lặp lại",

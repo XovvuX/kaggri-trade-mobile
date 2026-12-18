@@ -302,6 +302,12 @@ export interface KaggriOrderItem {
   lineSubtotalVnd: number;
 }
 
+export type KaggriDebtPaymentMode =
+  | "FULL_PAYMENT"
+  | "DEPOSIT_ON_RECEIPT"
+  | "PARTIAL_CREDIT"
+  | "FULL_CREDIT";
+
 export interface KaggriVendorOrder {
   id: string;
   orderNumber: string;
@@ -315,6 +321,16 @@ export interface KaggriVendorOrder {
   rejectionReason?: string | null;
   estimatedReadyAt?: string | null;
   vendorNote?: string | null;
+  paymentMode?: KaggriDebtPaymentMode;
+  financialStatus?: string;
+  requiredUpfrontGoodsVnd?: number;
+  requiredUpfrontTotalVnd?: number;
+  creditAmountVnd?: number;
+  shippedAt?: string | null;
+  deliveredAt?: string | null;
+  acceptedAt?: string | null;
+  acceptedGoodsAmountVnd?: number | null;
+  acceptanceRef?: string | null;
   items: KaggriOrderItem[];
 }
 
@@ -325,9 +341,15 @@ export interface KaggriParentOrder {
   checkoutType: KaggriCheckoutType;
   status: string;
   paymentStatus: string;
+  paymentMode?: KaggriDebtPaymentMode;
+  financialStatus?: string;
+  policyVersionId?: string | null;
   merchandiseSubtotalVnd: number;
   shippingFeeVnd: number;
   totalVnd: number;
+  requiredUpfrontGoodsVnd?: number;
+  requiredUpfrontTotalVnd?: number;
+  creditAmountVnd?: number;
   deliveryAddress: KaggriDeliveryAddress;
   paymentExpiresAt?: string | null;
   confirmationExpiresAt?: string | null;
@@ -413,6 +435,451 @@ export interface KaggriPaymentTransaction {
   amountVnd: number;
   status: string;
   occurredAt: string;
+}
+
+// ============================================
+// Credit & Debt Types (Module Debt / Debt-Core)
+// ============================================
+
+export type VndAmount = number | string;
+
+export function toVndNumber(val: VndAmount | null | undefined): number {
+  if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+  if (typeof val === "string") {
+    const parsed = Number(val);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
+export interface KaggriCheckoutPaymentOption {
+  mode: KaggriDebtPaymentMode;
+  supported: boolean;
+  eligible: boolean;
+  blockedReasons: string[];
+  minUpfrontBps: number;
+  maxUpfrontBps: number;
+  defaultUpfrontBps: number;
+  upfrontGoodsVnd: number;
+  shippingFeeVnd: number;
+  payNowVnd: number;
+  remainingGoodsVnd: number;
+  effectiveTermDays: number;
+  dueLabel: string;
+  policyVersionId: string | null;
+  policyFingerprint: string;
+}
+
+export interface KaggriCheckoutVendorGroupPaymentOptions {
+  vendorGroupId: string;
+  vendorId: string;
+  vendorName: string;
+  goodsAmountVnd: number;
+  shippingFeeVnd: number;
+  availableCreditVnd: number;
+  storePolicyVersionId: string | null;
+  policyFingerprint: {
+    fullPayment: string;
+    credit: string;
+  };
+  options: KaggriCheckoutPaymentOption[];
+}
+
+export interface KaggriCheckoutPaymentOptionsResponse {
+  checkoutQuoteId: string;
+  goodsAmountVnd: number;
+  shippingFeeVnd: number;
+  totalVnd: number;
+  expiresAt: string;
+  vendorGroups: KaggriCheckoutVendorGroupPaymentOptions[];
+  mockEnabled?: boolean;
+  payosEnabled?: boolean;
+}
+
+export interface KaggriCheckoutVendorSelection {
+  vendorGroupId: string;
+  paymentMode: KaggriDebtPaymentMode;
+  upfrontBps?: number;
+  policyVersionId?: string;
+  policyFingerprint: string;
+}
+
+export interface KaggriCreditPolicySummary {
+  id: string;
+  versionNumber: number;
+  creditLimitVnd: number;
+  minUpfrontBps: number;
+  depositOnReceiptAllowed: boolean;
+  minReceiptDepositBps: number;
+  partialCreditAllowed: boolean;
+  fullCreditAllowed: boolean;
+  termDays: number;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  overdueBlock: boolean;
+  graceMinutes: number;
+  acceptedAt: string | null;
+}
+
+export interface KaggriBuyerCreditAccount {
+  id: string | null;
+  vendorId: string;
+  vendorName: string | null;
+  status: string;
+  applicationStatus: string | null;
+  creditLimitVnd: number;
+  outstandingAmountVnd: number;
+  reservedAmountVnd: number;
+  availableCreditVnd: number;
+  overdueAmountVnd: number;
+  policy: KaggriCreditPolicySummary | null;
+  blockedReasons: string[];
+  allowedActions: string[];
+  version: number;
+}
+
+export interface KaggriCreditApplication {
+  id: string;
+  buyerId: string;
+  vendorId: string;
+  vendorName?: string | null;
+  status: string;
+  requestedLimitVnd: number;
+  purpose: string;
+  verificationRef: string;
+  reviewReason?: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KaggriBuyerDebtSummaryVendor {
+  vendorId: string;
+  vendorName: string | null;
+  creditLimit: VndAmount;
+  availableCredit: VndAmount;
+  outstandingAmount: VndAmount;
+  reservedAmount: VndAmount;
+  overdueAmount: VndAmount;
+  status: string;
+}
+
+export interface KaggriBuyerDebtsSummary {
+  totalOutstanding: VndAmount;
+  totalOverdue: VndAmount;
+  byVendor: KaggriBuyerDebtSummaryVendor[];
+  creditLimit: VndAmount;
+  reservedAmount: VndAmount;
+  outstandingAmount: VndAmount;
+  availableCredit: VndAmount;
+  overdueAmount: VndAmount;
+  dueNowAmount: VndAmount;
+  paidThisMonth: VndAmount;
+  asOf: string;
+}
+
+export interface KaggriReceivable {
+  id: string;
+  buyerId: string;
+  creditorVendorId: string;
+  vendorOrderId: string;
+  vendorOrderNumber?: string;
+  acceptanceRef?: string | null;
+  policyVersionId?: string | null;
+  paymentMode: KaggriDebtPaymentMode;
+  originalAmountVnd: VndAmount;
+  outstandingAmountVnd: VndAmount;
+  disputedAmountVnd: VndAmount;
+  collectableAmountVnd: VndAmount;
+  recognizedAt: string;
+  dueAt: string;
+  originalDueAt: string;
+  paymentStatus: string;
+  dueStatus: string;
+  recordStatus: string;
+  version: number;
+  allowedActions: string[];
+}
+
+export interface KaggriReceivableListResponse {
+  items: KaggriReceivable[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export type KaggriDebtPaymentPurpose = "RECEIPT_BALANCE" | "DEBT_COLLECTION";
+export type KaggriDebtCollectionStrategy = "SELECTED" | "AUTO";
+
+export interface KaggriDebtPaymentAllocationPlanItem {
+  receivableId: string;
+  vendorOrderId: string;
+  paymentMode: KaggriDebtPaymentMode;
+  dueAt: string;
+  outstandingAmountVnd: VndAmount;
+  collectableAmountVnd: VndAmount;
+  allocatedAmountVnd: VndAmount;
+  remainingAfterVnd: VndAmount;
+}
+
+export interface KaggriDebtPaymentPreviewResponse {
+  vendorId: string;
+  quoteVersion: string;
+  expiresAt: string;
+  purpose: KaggriDebtPaymentPurpose;
+  strategy: KaggriDebtCollectionStrategy;
+  requestedAmountVnd: VndAmount;
+  amountVnd: VndAmount;
+  totalAllocatedVnd: VndAmount;
+  totalCollectableVnd: VndAmount;
+  remainingAfterVnd: VndAmount;
+  allocations: KaggriDebtPaymentAllocationPlanItem[];
+  mockEnabled?: boolean;
+  payosEnabled?: boolean;
+}
+
+export interface KaggriDebtPaymentAllocationItem {
+  id: string;
+  receivableId: string;
+  amountVnd: VndAmount;
+  status: string;
+}
+
+export interface KaggriDebtPayment {
+  id: string;
+  buyerId: string;
+  vendorId: string;
+  quoteVersion: string;
+  purpose: KaggriDebtPaymentPurpose;
+  strategy: KaggriDebtCollectionStrategy;
+  provider: "MOCK" | "PAYOS";
+  providerReference: string | null;
+  amountVnd: VndAmount;
+  appliedAmountVnd: VndAmount;
+  unappliedAmountVnd: VndAmount;
+  currency: string;
+  status: string;
+  checkoutUrl: string | null;
+  failureReason: string | null;
+  expiresAt: string | null;
+  paidAt: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  allocations: KaggriDebtPaymentAllocationItem[];
+  allowedActions: string[];
+}
+
+export interface KaggriDebtPaymentListResponse {
+  items: KaggriDebtPayment[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface KaggriExtensionRequest {
+  id: string;
+  receivableId: string;
+  requestedDueAt: string;
+  approvedDueAt?: string | null;
+  reason: string;
+  reviewReason?: string | null;
+  status: string;
+  version: number;
+  createdAt: string;
+}
+
+// ============================================
+// Vendor Credit, Policy, Debt & Settlement Types
+// ============================================
+
+export interface KaggriStoreSalesPaymentPolicy {
+  id: string | null;
+  vendorId?: string;
+  versionNo: number;
+  receiptDepositMinBps: number;
+  partialCreditEnabled: boolean;
+  partialMinUpfrontBps: number | null;
+  partialMaxTermDays: number | null;
+  fullCreditEnabled: boolean;
+  fullMaxTermDays: number | null;
+  fullPaymentRequired: boolean;
+  depositOnReceiptRequired: boolean;
+  effectiveFrom: string | null;
+  effectiveTo: string | null;
+}
+
+export interface KaggriVendorCreditApplication extends KaggriCreditApplication {
+  buyer?: {
+    id: string;
+    email: string;
+    fullName: string;
+    phone?: string | null;
+    buyerProfile?: {
+      buyerType?: string;
+      companyName?: string | null;
+      taxCode?: string | null;
+    } | null;
+  };
+}
+
+export interface KaggriVendorCreditApplicationListResponse {
+  items: KaggriVendorCreditApplication[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface KaggriVendorCreditAccount {
+  id: string;
+  buyerId: string;
+  vendorId: string;
+  buyerName?: string | null;
+  buyerEmail?: string | null;
+  buyerCompanyName?: string | null;
+  buyer?: {
+    id: string;
+    fullName: string;
+    email: string;
+    buyerProfile?: { companyName?: string | null } | null;
+  };
+  status: string;
+  creditLimitVnd: VndAmount;
+  outstandingAmountVnd: VndAmount;
+  reservedAmountVnd: VndAmount;
+  availableCreditVnd: VndAmount;
+  overdueAmountVnd?: VndAmount;
+  version: number;
+  updatedAt?: string;
+}
+
+export interface KaggriVendorCreditAccountListResponse {
+  items: KaggriVendorCreditAccount[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface KaggriVendorDebtSummary {
+  vendorReceivableOutstanding: VndAmount;
+  overdueReceivable: VndAmount;
+  pendingCollectionsGross: VndAmount;
+  heldNet: VndAmount;
+  availableNet: VndAmount;
+  finalizedUnpaidNet: VndAmount;
+  settlementPayableTotal: VndAmount;
+  paidOutThisMonth: VndAmount;
+  commissionWithheldThisMonth: VndAmount;
+  nextSettlementDate: string | null;
+  asOf: string;
+}
+
+export interface KaggriVendorPayable {
+  id: string;
+  vendorOrderId: string;
+  vendorOrderNumber?: string;
+  originalAmountVnd?: VndAmount;
+  outstandingAmountVnd: VndAmount;
+  pendingAmountVnd?: VndAmount;
+  heldAmountVnd?: VndAmount;
+  availableAmountVnd?: VndAmount;
+  finalizedUnpaidAmountVnd?: VndAmount;
+  dueAt?: string;
+  status?: string;
+  recordStatus?: string;
+}
+
+export interface KaggriVendorPayableListResponse {
+  items: KaggriVendorPayable[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface KaggriVendorExtensionRequest extends KaggriExtensionRequest {
+  receivable?: {
+    id: string;
+    buyerId: string;
+    vendorOrderId: string;
+    dueAt: string;
+    originalDueAt: string;
+    outstandingAmountVnd: VndAmount;
+    recordStatus: string;
+  };
+}
+
+export interface KaggriVendorExtensionListResponse {
+  items: KaggriVendorExtensionRequest[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface KaggriVendorBankAccount {
+  id: string;
+  vendorId: string;
+  bankName: string;
+  accountHolder: string;
+  maskedAccountNumber: string;
+  accountLast4: string;
+  isDefault: boolean;
+  createdAt: string;
+}
+
+export interface KaggriVendorSettlement {
+  id: string;
+  vendorId: string;
+  periodStart: string;
+  periodEnd: string;
+  netPayableVnd: VndAmount;
+  paidAmountVnd: VndAmount;
+  heldAfterFinalizationVnd: VndAmount;
+  remainingPayableVnd: VndAmount;
+  status: string;
+  payoutStatus: string | null;
+  revision: number;
+  finalizedAt: string | null;
+  vendorConfirmedRevision: number | null;
+  vendorDisputeReason: string | null;
+  allowedActions?: string[];
+}
+
+export interface KaggriVendorSettlementListResponse {
+  items: KaggriVendorSettlement[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface KaggriVendorPayout {
+  id: string;
+  settlementId: string;
+  amountVnd: VndAmount;
+  status: string;
+  externalReference?: string | null;
+  failureReason?: string | null;
+  createdAt: string;
+  paidAt?: string | null;
+  bankAccountSnapshot?: {
+    bankName: string;
+    accountHolder: string;
+    maskedAccountNumber: string;
+  } | null;
+}
+
+export interface KaggriVendorPayoutListResponse {
+  items: KaggriVendorPayout[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
 }
 
 // ============================================
@@ -544,17 +1011,57 @@ export function query(
   return s ? `?${s}` : "";
 }
 
-export function imageUrl(path?: string | null): string {
+export const IMAGE_USER_AGENT =
+  "KaggriTradeMobile/1.0 (https://github.com/kaggri-trade/mobile; contact@kaggri-trade.local) Expo/58";
+
+export type WikimediaThumbWidth = 330 | 500 | 960;
+
+export function isPresignedCloudUrl(url: string): boolean {
+  return /[?&](X-Amz-Signature|X-Goog-Signature|GoogleAccessId|Signature|sig)=/i.test(
+    url
+  );
+}
+
+export function imageUrl(
+  path?: string | null,
+  preferredWidth?: WikimediaThumbWidth
+): string {
   if (!path) return "";
   const trimmed = path.trim();
   if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
     // Normalize Wikimedia thumbnail proxy host to official upload CDN for mobile reliability
-    return trimmed.replace(
+    let normalized = trimmed.replace(
       /^https?:\/\/thumb\.wikimedia\.org\//i,
       "https://upload.wikimedia.org/"
     );
+    if (
+      preferredWidth &&
+      /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/thumb\//i.test(
+        normalized
+      )
+    ) {
+      normalized = normalized.replace(/\/(\d+)px-([^/]+)$/, `/${preferredWidth}px-$2`);
+    }
+    return normalized;
   }
   return `${API_ORIGIN}${trimmed.startsWith("/") ? "" : "/"}${trimmed}`;
+}
+
+export function getImageRequestHeaders(
+  url: string
+): Record<string, string> | undefined {
+  if (!url || isPresignedCloudUrl(url)) return undefined;
+  const isWikimedia = /wikimedia\.org/i.test(url);
+  const isBackendImageEndpoint =
+    url.startsWith(API_ORIGIN) && /\/api\/v1\/products\/[^/]+\/images\//i.test(url);
+
+  if (isWikimedia || isBackendImageEndpoint) {
+    return {
+      "User-Agent": IMAGE_USER_AGENT,
+      Accept: "image/jpeg,image/png,image/webp,image/*;q=0.8",
+    };
+  }
+  return undefined;
 }
 
 /**
@@ -588,25 +1095,18 @@ export function resolveProductImageUrl(
  * Returns an ImageSourcePropType-compatible object.
  * - For internal backend URLs and future Cloud Storage/CDN URLs: returns `{ uri }` without
  *   custom headers so React Native's native disk cache and signed URLs work untouched.
- * - Only for Wikimedia Commons demo URLs: attaches a policy-compliant User-Agent header.
+ * - For Wikimedia Commons URLs and backend product-image redirect endpoints: attaches a
+ *   policy-compliant User-Agent header.
  */
 export function resolveImageSource(
-  uri?: string | null
+  uri?: string | null,
+  preferredWidth?: WikimediaThumbWidth
 ): { uri: string; headers?: Record<string, string> } | undefined {
   if (!uri) return undefined;
-  const normalized = imageUrl(uri);
+  const normalized = imageUrl(uri, preferredWidth);
   if (!normalized) return undefined;
-  if (/wikimedia\.org/i.test(normalized)) {
-    return {
-      uri: normalized,
-      headers: {
-        "User-Agent":
-          "KaggriTradeMobile/1.0 (https://kaggri.example.com; support@kaggri.example.com) Mozilla/5.0",
-        Accept: "image/jpeg,image/png,image/webp,image/*;q=0.8",
-      },
-    };
-  }
-  return { uri: normalized };
+  const headers = getImageRequestHeaders(normalized);
+  return headers ? { uri: normalized, headers } : { uri: normalized };
 }
 
 async function rawRequest<T>(
@@ -663,6 +1163,25 @@ export function createIdempotencyKey(): string {
   });
 }
 
+let inflightRefresh: Promise<KaggriSession> | null = null;
+
+async function refreshSessionOnce(refreshToken: string): Promise<KaggriSession> {
+  if (!inflightRefresh) {
+    inflightRefresh = rawRequest<KaggriSession>("/auth/refresh", {
+      method: "POST",
+      body: JSON.stringify({ refreshToken }),
+    })
+      .then((refreshed) => {
+        setSession(refreshed);
+        return refreshed;
+      })
+      .finally(() => {
+        inflightRefresh = null;
+      });
+  }
+  return inflightRefresh;
+}
+
 export async function api<T>(
   path: string,
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" = "GET",
@@ -693,11 +1212,7 @@ export async function api<T>(
       !path.startsWith("/auth/")
     ) {
       try {
-        const refreshed = await rawRequest<KaggriSession>("/auth/refresh", {
-          method: "POST",
-          body: JSON.stringify({ refreshToken: session.refreshToken }),
-        });
-        setSession(refreshed);
+        const refreshed = await refreshSessionOnce(session.refreshToken);
         return await rawRequest<T>(path, init, refreshed.accessToken);
       } catch {
         setSession(null);

@@ -84,12 +84,17 @@ export function groupCartByVendor<T extends { vendorId: string }>(items: T[]): R
 export function getParentOrderStatusText(status: string): string {
   const map: Record<string, string> = {
     AWAITING_PAYMENT: "Chờ thanh toán",
+    PENDING_PAYMENT: "Chờ thanh toán",
+    READY_FOR_PAYMENT: "Sẵn sàng thanh toán",
     PAYMENT_PROCESSING: "Đang xử lý TT",
+    AWAITING_VENDOR_CONFIRMATION: "Chờ NCC duyệt",
     PENDING_SUPPLIER_CONFIRMATION: "Chờ NCC duyệt",
     PARTIALLY_CONFIRMED: "Xác nhận một phần",
     CONFIRMED: "NCC đã xác nhận",
+    FINANCIAL_AUTHORIZED: "Đã duyệt công nợ",
     PARTIALLY_PAID: "TT một phần",
     PAID: "Đã thanh toán",
+    PROCESSING: "Đang xử lý",
     PREPARING: "Đang chuẩn bị",
     READY_TO_SHIP: "Sẵn sàng giao",
     SHIPPED: "Đang giao hàng",
@@ -97,6 +102,8 @@ export function getParentOrderStatusText(status: string): string {
     COMPLETED: "Hoàn tất",
     CANCELLED: "Đã hủy",
     EXPIRED: "Đã hết hạn",
+    PAYMENT_EXPIRED: "Hết hạn thanh toán",
+    CONFIRMATION_EXPIRED: "Hết hạn xác nhận",
     REJECTED: "NCC từ chối",
   };
   return map[status] || status;
@@ -107,6 +114,7 @@ export function getVendorOrderStatusText(status: string): string {
     AWAITING_CONFIRMATION: "Chờ xác nhận nguồn cung",
     CONFIRMED: "Đã xác nhận nguồn cung",
     PENDING_PAYMENT: "Chờ người mua thanh toán",
+    FINANCIAL_AUTHORIZED: "Đã duyệt công nợ • Chờ chuẩn bị",
     PAID: "Đã thanh toán • Chờ chuẩn bị",
     PREPARING: "Đang chuẩn bị hàng",
     READY_TO_SHIP: "Sẵn sàng giao",
@@ -126,15 +134,21 @@ export function getVendorOrderStatusText(status: string): string {
 export function getStatusChipColor(status: string): string {
   const map: Record<string, string> = {
     AWAITING_CONFIRMATION: "#f59e0b",
+    AWAITING_VENDOR_CONFIRMATION: "#f59e0b",
     CONFIRMED: "#10b981",
     PENDING_PAYMENT: "#f59e0b",
+    READY_FOR_PAYMENT: "#f59e0b",
+    FINANCIAL_AUTHORIZED: "#059669",
     PAID: "#059669",
+    PROCESSING: "#3b82f6",
     PREPARING: "#3b82f6",
     READY_TO_SHIP: "#6366f1",
     SHIPPED: "#8b5cf6",
     DELIVERED: "#10b981",
     COMPLETED: "#10b981",
     CANCELLED: "#ef4444",
+    PAYMENT_EXPIRED: "#ef4444",
+    CONFIRMATION_EXPIRED: "#ef4444",
     PENDING_CONFIRMATION: "#f59e0b",
     ACCEPTED: "#10b981",
     REJECTED: "#ef4444",
@@ -142,6 +156,58 @@ export function getStatusChipColor(status: string): string {
     SCHEDULED: "#8b5cf6",
   };
   return map[status] || "#6b7280";
+}
+
+/**
+ * Computes upfront goods amount matching backend BigInt integer floor division:
+ * Number((BigInt(goodsAmountVnd) * BigInt(upfrontBps)) / 10000n)
+ */
+export function computeUpfrontGoodsVnd(
+  goodsAmountVnd: number,
+  upfrontBps: number
+): number {
+  if (!Number.isFinite(goodsAmountVnd) || goodsAmountVnd <= 0) return 0;
+  if (!Number.isFinite(upfrontBps) || upfrontBps <= 0) return 0;
+  if (upfrontBps >= 10000) return Math.floor(goodsAmountVnd);
+  return Math.floor((Math.floor(goodsAmountVnd) * Math.floor(upfrontBps)) / 10000);
+}
+
+export function getPaymentModeLabel(mode?: string | null): string {
+  switch (mode) {
+    case "FULL_PAYMENT":
+      return "Thanh toán toàn bộ";
+    case "DEPOSIT_ON_RECEIPT":
+      return "Đặt cọc · Trả phần còn lại khi nhận hàng";
+    case "PARTIAL_CREDIT":
+      return "Trả trước một phần · Mua chịu phần còn lại";
+    case "FULL_CREDIT":
+      return "Mua chịu toàn bộ tiền hàng";
+    default:
+      return mode || "Thanh toán toàn bộ";
+  }
+}
+
+export function getCreditBlockedReasonText(reason: string): string {
+  switch (reason) {
+    case "MODE_NOT_SUPPORTED":
+      return "Nhà cung cấp chưa bật phương thức này";
+    case "POLICY_NOT_ACCEPTED":
+      return "Chưa xác nhận chấp nhận chính sách tín dụng";
+    case "CREDIT_NOT_APPROVED":
+      return "Chưa có hạn mức mua chịu được duyệt";
+    case "CREDIT_SUSPENDED":
+      return "Tài khoản tín dụng đang tạm khóa";
+    case "OVERDUE_DEBT":
+      return "Đang có khoản nợ quá hạn cần thanh toán";
+    case "POLICY_NOT_EFFECTIVE":
+      return "Chính sách tín dụng chưa đến ngày hiệu lực";
+    case "MODE_NOT_ALLOWED":
+      return "Chính sách tín dụng không cho phép hình thức này";
+    case "CREDIT_LIMIT_EXCEEDED":
+      return "Hạn mức khả dụng không đủ";
+    default:
+      return reason;
+  }
 }
 
 export type BuyerOrderTabKey =

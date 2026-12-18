@@ -110,6 +110,10 @@ export default function PaymentScreen() {
         payosOrderCodeRef.current = res.orderCode;
       }
       if (res?.checkoutUrl) {
+        if (!/^https:\/\//i.test(res.checkoutUrl)) {
+          Alert.alert("URL thanh toán không hợp lệ", "Liên kết PayOS phải sử dụng HTTPS.");
+          return;
+        }
         if (Platform.OS === "web") {
           window.location.href = res.checkoutUrl;
         } else {
@@ -259,8 +263,13 @@ export default function PaymentScreen() {
     }
   };
 
-  const amountVnd = orderPayment?.amountVnd ?? order?.totalVnd ?? 0;
+  const amountVnd =
+    orderPayment?.amountVnd ??
+    order?.requiredUpfrontTotalVnd ??
+    order?.totalVnd ??
+    0;
   const orderNumber = orderPayment?.orderNumber ?? order?.orderNumber ?? orderId;
+  const creditAmountVnd = order?.creditAmountVnd ?? 0;
 
   return (
     <View style={styles.container}>
@@ -292,6 +301,12 @@ export default function PaymentScreen() {
           <View style={styles.amountCard}>
             <Text style={styles.orderCodeLabel}>Đơn hàng #{orderNumber}</Text>
             <Text style={styles.amountValue}>{formatVND(amountVnd)}</Text>
+            {creditAmountVnd > 0 ? (
+              <Text style={{ fontSize: fontSize.xs, color: colors.onSurfaceVariant }}>
+                Tổng đơn: {formatVND(order?.totalVnd ?? amountVnd)} · Phần công nợ:{" "}
+                {formatVND(creditAmountVnd)}
+              </Text>
+            ) : null}
             <View style={styles.timerBadge}>
               <MaterialIcons name="schedule" size={14} color={colors.secondary} />
               <Text style={styles.timerText}>
@@ -376,6 +391,8 @@ export default function PaymentScreen() {
           {payosUrl ? (
             <WebView
               source={{ uri: payosUrl }}
+              originWhitelist={["https://*", "http://localhost*"]}
+              allowFileAccess={false}
               onLoadEnd={() => setPayosWebLoading(false)}
               onShouldStartLoadWithRequest={handleShouldStartLoad}
               onNavigationStateChange={handlePayosNavigation}

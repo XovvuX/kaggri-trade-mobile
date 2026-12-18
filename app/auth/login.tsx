@@ -25,11 +25,12 @@ import { ApiError } from "@/services/api";
 const DEMO_CREDENTIALS = {
   buyer: {
     email: "demo.buyer@example.com",
-    password: "Demo-1dqVcXNaDSijgC0lKoM8aW6-",
+    password: "Demo-Buyer-ohmF3hNUvUF_!"
+
   },
   vendor: {
     email: "demo.vendor@example.com",
-    password: "Demo-1dqVcXNaDSijgC0lKoM8aW6-",
+    password: "Demo-Vendor-yyIUJVOGM3Gd!",
   },
 };
 

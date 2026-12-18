@@ -22,8 +22,13 @@ import { KaggriBrand } from "@/components/Header";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useAuthStore, mapKaggriUserToAppUser } from "@/stores/auth-store";
 import { useCartStore } from "@/stores/cart-store";
-import { authService, orderService } from "@/services";
-import { countBuyerOrdersByTab, type BuyerOrderTabKey } from "@/utils";
+import { authService, debtService, orderService } from "@/services";
+import { toVndNumber } from "@/services/api";
+import {
+  countBuyerOrdersByTab,
+  formatVNDShort,
+  type BuyerOrderTabKey,
+} from "@/utils";
 
 export default function BuyerProfileScreen() {
   const router = useRouter();
@@ -37,6 +42,7 @@ export default function BuyerProfileScreen() {
   const [orderCounts, setOrderCounts] = useState<Partial<Record<BuyerOrderTabKey, number>>>(
     {}
   );
+  const [outstandingDebtVnd, setOutstandingDebtVnd] = useState<number>(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -47,6 +53,14 @@ export default function BuyerProfileScreen() {
         .then((res) => {
           if (active && res.items) {
             setOrderCounts(countBuyerOrdersByTab(res.items));
+          }
+        })
+        .catch(() => {});
+      debtService
+        .getSummary()
+        .then((sum) => {
+          if (active) {
+            setOutstandingDebtVnd(toVndNumber(sum.totalOutstanding));
           }
         })
         .catch(() => {});
@@ -337,6 +351,24 @@ export default function BuyerProfileScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.tileTitle}>Hồ sơ DN</Text>
                 <Text style={styles.tileSub}>MST & VAT</Text>
+              </View>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push("/buyer/debts" as any)}
+              style={styles.gridTile}
+              accessibilityRole="button"
+            >
+              <View style={[styles.tileIconBox, { backgroundColor: colors.greenSoft }]}>
+                <MaterialIcons name="account-balance-wallet" size={20} color={colors.green} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.tileTitle}>Công nợ</Text>
+                <Text style={styles.tileSub}>
+                  {outstandingDebtVnd > 0
+                    ? `Dư nợ ${formatVNDShort(outstandingDebtVnd)}`
+                    : "Hạn mức & trả nợ"}
+                </Text>
               </View>
             </Pressable>
           </View>

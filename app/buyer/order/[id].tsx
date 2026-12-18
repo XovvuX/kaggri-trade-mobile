@@ -33,12 +33,16 @@ import {
   formatDate,
   formatDateTime,
   getParentOrderStatusText,
+  getPaymentModeLabel,
   getVendorOrderStatusText,
   getStatusChipColor,
 } from "@/utils";
 
 const CANCELLABLE_STATUSES = new Set([
   "AWAITING_PAYMENT",
+  "PENDING_PAYMENT",
+  "READY_FOR_PAYMENT",
+  "AWAITING_VENDOR_CONFIRMATION",
   "PENDING_SUPPLIER_CONFIRMATION",
   "PARTIALLY_CONFIRMED",
   "CONFIRMED",
@@ -182,6 +186,7 @@ export default function BuyerOrderDetailScreen() {
   const [payment, setPayment] = useState<KaggriOrderPayment | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [acceptingVoId, setAcceptingVoId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadDetail = useCallback(
@@ -237,6 +242,34 @@ export default function BuyerOrderDetailScreen() {
     ]);
   };
 
+  const handleAcceptDelivery = (vendorOrderId: string, voNumber: string) => {
+    Alert.alert(
+      "Xác nhận nghiệm thu",
+      `Xác nhận đã nhận đủ và đạt chất lượng cho đơn #${voNumber}? Sau khi nghiệm thu, hệ thống sẽ ghi nhận công nợ (nếu có).`,
+      [
+        { text: "Chưa", style: "cancel" },
+        {
+          text: "Xác nhận nghiệm thu",
+          onPress: async () => {
+            setAcceptingVoId(vendorOrderId);
+            try {
+              await orderService.acceptDelivery(vendorOrderId, {});
+              Alert.alert("Thành công", "Đã xác nhận nghiệm thu đơn hàng.");
+              await loadDetail(true);
+            } catch (err) {
+              Alert.alert(
+                "Lỗi nghiệm thu",
+                err instanceof Error ? err.message : "Không thể nghiệm thu đơn hàng."
+              );
+            } finally {
+              setAcceptingVoId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const timelineSteps = history.map((h, index) => ({
     label: getParentOrderStatusText(h.toStatus),
     description: h.note || `Thực hiện bởi: ${getActorLabel(h.actorType)}`,
@@ -249,7 +282,11 @@ export default function BuyerOrderDetailScreen() {
   }));
 
   const canCancel = order ? CANCELLABLE_STATUSES.has(order.status) : false;
-  const canPay = order ? order.status === "AWAITING_PAYMENT" : false;
+  const canPay = order
+    ? order.status === "AWAITING_PAYMENT" ||
+      order.status === "PENDING_PAYMENT" ||
+      order.status === "READY_FOR_PAYMENT"
+    : false;
 
   return (
     <View style={styles.container}>
@@ -488,6 +525,57 @@ export default function BuyerOrderDetailScreen() {
                       Tổng đơn HTX: {formatVND(vo.totalVnd)}
                     </Text>
                   </View>
+
+                  {vo.paymentMode && vo.paymentMode !== "FULL_PAYMENT" ? (
+                    <View style={styles.infoNoteBox}>
+                      <MaterialIcons name="account-balance-wallet" size={14} color={colors.green} />
+                      <Text style={styles.infoNoteText}>
+                        {getPaymentModeLabel(vo.paymentMode)} · Trả trước{" "}
+                        {formatVND(vo.requiredUpfrontTotalVnd ?? 0)} · Công nợ{" "}
+                        {formatVND(vo.creditAmountVnd ?? 0)}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  {vo.status === "DELIVERED" ? (
+                    <Pressable
+                      style={[
+                        styles.primaryBtn,
+                        { marginTop: 8, alignItems: "center" },
+                        acceptingVoId === vo.id && { opacity: 0.6 },
+                      ]}
+                      disabled={acceptingVoId === vo.id}
+                      onPress={() => handleAcceptDelivery(vo.id, vo.orderNumber)}
+                    >
+                      {acceptingVoId === vo.id ? (
+                        <ActivityIndicator size="small" color={colors.onPrimary} />
+                      ) : (
+                        <Text style={styles.primaryBtnText}>
+                          Xác nhận nghiệm thu hàng
+                        </Text>
+                      )}
+                    </Pressable>
+                  ) : null}
+
+                  {vo.acceptedAt &&
+                  (vo.creditAmountVnd ?? 0) > 0 &&
+                  vo.paymentMode === "DEPOSIT_ON_RECEIPT" ? (
+                    <Pressable
+                      style={[
+                        styles.secondaryBtn,
+                        { marginTop: 8, alignItems: "center" },
+                      ]}
+                      onPress={() =>
+                        router.push(
+                          `/buyer/debt-payment?vendorId=${vo.vendorId}&purpose=RECEIPT_BALANCE` as any
+                        )
+                      }
+                    >
+                      <Text style={styles.secondaryBtnText}>
+                        Thanh toán phần còn lại khi nhận hàng
+                      </Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               );
             })}
@@ -516,9 +604,31 @@ export default function BuyerOrderDetailScreen() {
               </View>
               <View style={styles.divider} />
               <View style={styles.sumRow}>
-                <Text style={styles.grandLabel}>Tổng thanh toán</Text>
+                <Text style={styles.grandLabel}>Tổng giá trị đơn</Text>
                 <Text style={styles.grandVal}>{formatVND(order.totalVnd)}</Text>
               </View>
+              {(order.creditAmountVnd ?? 0) > 0 ? (
+                <>
+                  <View style={styles.sumRow}>
+                    <Text style={styles.sumLabel}>Hình thức thanh toán</Text>
+                    <Text style={styles.sumVal}>
+                      {getPaymentModeLabel(order.paymentMode)}
+                    </Text>
+                  </View>
+                  <View style={styles.sumRow}>
+                    <Text style={styles.sumLabel}>Trả trước / đặt cọc</Text>
+                    <Text style={styles.sumVal}>
+                      {formatVND(order.requiredUpfrontTotalVnd ?? 0)}
+                    </Text>
+                  </View>
+                  <View style={styles.sumRow}>
+                    <Text style={styles.sumLabel}>Công nợ / trả khi nhận</Text>
+                    <Text style={[styles.sumVal, { color: colors.amber }]}>
+                      {formatVND(order.creditAmountVnd ?? 0)}
+                    </Text>
+                  </View>
+                </>
+              ) : null}
             </View>
 
             {/* Order History Timeline */}

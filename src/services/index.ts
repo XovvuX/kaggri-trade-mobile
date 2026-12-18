@@ -11,13 +11,24 @@ import {
   setSession,
   type KaggriAdjustment,
   type KaggriAgreement,
+  type KaggriBuyerCreditAccount,
+  type KaggriBuyerDebtsSummary,
   type KaggriCart,
   type KaggriCategory,
+  type KaggriCheckoutPaymentOptionsResponse,
   type KaggriCheckoutPreviewResponse,
   type KaggriCheckoutQuote,
+  type KaggriCheckoutVendorSelection,
+  type KaggriCreditApplication,
+  type KaggriDebtCollectionStrategy,
+  type KaggriDebtPayment,
+  type KaggriDebtPaymentListResponse,
+  type KaggriDebtPaymentPreviewResponse,
+  type KaggriDebtPaymentPurpose,
   type KaggriDeliveryAddress,
   type KaggriDocument,
   type KaggriEligibility,
+  type KaggriExtensionRequest,
   type KaggriInventory,
   type KaggriOrderListResponse,
   type KaggriOrderPayment,
@@ -29,12 +40,26 @@ import {
   type KaggriPaymentTransaction,
   type KaggriProgress,
   type KaggriPublicProduct,
+  type KaggriReceivable,
+  type KaggriReceivableListResponse,
   type KaggriSession,
   type KaggriSigningSession,
+  type KaggriStoreSalesPaymentPolicy,
   type KaggriUser,
+  type KaggriVendorBankAccount,
+  type KaggriVendorCreditAccount,
+  type KaggriVendorCreditAccountListResponse,
+  type KaggriVendorCreditApplication,
+  type KaggriVendorCreditApplicationListResponse,
+  type KaggriVendorDebtSummary,
+  type KaggriVendorExtensionListResponse,
+  type KaggriVendorExtensionRequest,
   type KaggriVendorOrder,
   type KaggriVendorOrderListResponse,
+  type KaggriVendorPayableListResponse,
+  type KaggriVendorPayoutListResponse,
   type KaggriVendorProduct,
+  type KaggriVendorSettlementListResponse,
 } from "./api";
 import { mapKaggriUserToAppUser } from "@/stores/auth-store";
 
@@ -641,13 +666,34 @@ export const checkoutService = {
 export const orderService = {
   async createOrder(
     checkoutQuoteId: string,
-    idempotencyKey = createIdempotencyKey()
+    idempotencyKey = createIdempotencyKey(),
+    vendorSelections?: KaggriCheckoutVendorSelection[]
   ): Promise<KaggriParentOrder> {
     return api<KaggriParentOrder>(
       "/orders",
       "POST",
-      { checkoutQuoteId },
+      {
+        checkoutQuoteId,
+        ...(vendorSelections && vendorSelections.length > 0
+          ? { vendorSelections }
+          : {}),
+      },
       { "Idempotency-Key": idempotencyKey }
+    );
+  },
+
+  async acceptDelivery(
+    vendorOrderId: string,
+    payload: {
+      acceptedGoodsAmountVnd?: number;
+      acceptanceRef?: string;
+      note?: string;
+    } = {}
+  ): Promise<KaggriVendorOrder> {
+    return api<KaggriVendorOrder>(
+      `/orders/vendor-orders/${vendorOrderId}/accept`,
+      "POST",
+      payload
     );
   },
 
@@ -732,6 +778,22 @@ export const vendorOrderService = {
       {}
     );
   },
+
+  async ship(vendorOrderId: string): Promise<KaggriVendorOrder> {
+    return api<KaggriVendorOrder>(
+      `/vendor/orders/${vendorOrderId}/ship`,
+      "POST",
+      {}
+    );
+  },
+
+  async deliver(vendorOrderId: string): Promise<KaggriVendorOrder> {
+    return api<KaggriVendorOrder>(
+      `/vendor/orders/${vendorOrderId}/deliver`,
+      "POST",
+      {}
+    );
+  },
 };
 
 // ===== Payments (Module 5) =====
@@ -796,5 +858,376 @@ export const paymentService = {
     result: "SUCCESS" | "FAILED" | "EXPIRED"
   ): Promise<unknown> {
     return api(`/dev/mock-payments/${attemptId}/resolve`, "POST", { result });
+  },
+};
+
+// ===== Buyer Credit & Payment Options (Module Debt-Core) =====
+export const creditService = {
+  async getCheckoutPaymentOptions(
+    checkoutQuoteId: string
+  ): Promise<KaggriCheckoutPaymentOptionsResponse> {
+    return api<KaggriCheckoutPaymentOptionsResponse>(
+      "/buyer/checkout/payment-options",
+      "POST",
+      { checkoutQuoteId }
+    );
+  },
+
+  async listBuyerCreditAccounts(): Promise<KaggriBuyerCreditAccount[]> {
+    return api<KaggriBuyerCreditAccount[]>("/buyer/credit-accounts");
+  },
+
+  async getBuyerCreditAccount(
+    vendorId: string
+  ): Promise<KaggriBuyerCreditAccount | null> {
+    return api<KaggriBuyerCreditAccount | null>(
+      `/buyer/credit-account${query({ vendorId })}`
+    );
+  },
+
+  async createCreditApplication(payload: {
+    vendorId: string;
+    requestedLimitVnd: number;
+    purpose: string;
+    verificationRef: string;
+  }): Promise<KaggriCreditApplication> {
+    return api<KaggriCreditApplication>(
+      "/buyer/credit-applications",
+      "POST",
+      payload
+    );
+  },
+
+  async listBuyerApplications(): Promise<KaggriCreditApplication[]> {
+    return api<KaggriCreditApplication[]>("/buyer/credit-applications");
+  },
+
+  async acceptPolicy(payload: {
+    vendorId: string;
+    policyVersionId: string;
+    version: number;
+    accepted: true;
+  }): Promise<unknown> {
+    return api("/buyer/credit-account/accept", "POST", payload);
+  },
+};
+
+// ===== Buyer Debt & Repayment (Module Debt) =====
+export const debtService = {
+  async getSummary(): Promise<KaggriBuyerDebtsSummary> {
+    return api<KaggriBuyerDebtsSummary>("/buyer/debts/summary");
+  },
+
+  async listDebts(
+    params: {
+      status?: string;
+      dueStatus?: string;
+      paymentStatus?: string;
+      vendorId?: string;
+      vendorOrderId?: string;
+      page?: number;
+      limit?: number;
+    } = {}
+  ): Promise<KaggriReceivableListResponse> {
+    return api<KaggriReceivableListResponse>(`/buyer/debts${query(params)}`);
+  },
+
+  async getDebtDetail(receivableId: string): Promise<KaggriReceivable> {
+    return api<KaggriReceivable>(`/buyer/debts/${receivableId}`);
+  },
+
+  async previewPayment(payload: {
+    vendorId: string;
+    purpose: KaggriDebtPaymentPurpose;
+    strategy: KaggriDebtCollectionStrategy;
+    amountVnd: number;
+    receivableIds?: string[];
+    allocations?: Array<{ receivableId: string; amountVnd: number }>;
+  }): Promise<KaggriDebtPaymentPreviewResponse> {
+    return api<KaggriDebtPaymentPreviewResponse>(
+      "/buyer/debt-payments/preview",
+      "POST",
+      payload
+    );
+  },
+
+  async createPayment(
+    payload: {
+      vendorId: string;
+      quoteVersion: string;
+      purpose: KaggriDebtPaymentPurpose;
+      strategy: KaggriDebtCollectionStrategy;
+      amountVnd: number;
+      receivableIds?: string[];
+      allocations?: Array<{ receivableId: string; amountVnd: number }>;
+      provider: "MOCK" | "PAYOS";
+    },
+    idempotencyKey = createIdempotencyKey()
+  ): Promise<KaggriDebtPayment> {
+    return api<KaggriDebtPayment>(
+      "/buyer/debt-payments",
+      "POST",
+      payload,
+      { "Idempotency-Key": idempotencyKey }
+    );
+  },
+
+  async listPayments(
+    params: { status?: string; page?: number; limit?: number } = {}
+  ): Promise<KaggriDebtPaymentListResponse> {
+    return api<KaggriDebtPaymentListResponse>(
+      `/buyer/debt-payments${query(params)}`
+    );
+  },
+
+  async getPaymentDetail(paymentId: string): Promise<KaggriDebtPayment> {
+    return api<KaggriDebtPayment>(`/buyer/debt-payments/${paymentId}`);
+  },
+
+  async createPayosCheckout(debtPaymentId: string): Promise<{
+    orderId?: string;
+    orderCode?: number | string;
+    checkoutUrl: string;
+    qrCode?: string;
+    accountNumber?: string;
+    accountName?: string;
+    amount?: number;
+    description?: string;
+  }> {
+    return api(`/payments/payos/debt-payments/${debtPaymentId}/checkout`, "POST");
+  },
+
+  async confirmPayosDebtReturn(
+    debtPaymentId: string,
+    orderCode: number | string
+  ): Promise<void> {
+    try {
+      await fetch(
+        `${API_BASE_URL}/payments/payos/debt-return${query({
+          debtPaymentId,
+          orderCode,
+        })}`,
+        { method: "GET", redirect: "manual" }
+      );
+    } catch {
+      // Backend processes PayOS verification before redirecting to localhost:4200
+    }
+  },
+
+  async resolveMockDebtPayment(
+    paymentId: string,
+    outcome: "SUCCEEDED" | "FAILED" | "UNKNOWN" | "REVERSED",
+    reason?: string
+  ): Promise<KaggriDebtPayment> {
+    return api<KaggriDebtPayment>(
+      `/dev/mock-debt-payments/${paymentId}/resolve`,
+      "POST",
+      { outcome, reason }
+    );
+  },
+
+  async requestExtension(
+    receivableId: string,
+    payload: { requestedDueAt: string; reason: string; version: number }
+  ): Promise<KaggriExtensionRequest> {
+    return api<KaggriExtensionRequest>(
+      `/buyer/debts/${receivableId}/extension-requests`,
+      "POST",
+      payload
+    );
+  },
+
+  async listExtensions(): Promise<KaggriExtensionRequest[]> {
+    return api<KaggriExtensionRequest[]>("/buyer/extension-requests");
+  },
+};
+
+// ===== Vendor Credit & Payment Policy (Phase 2) =====
+export const vendorCreditService = {
+  async getPaymentPolicy(): Promise<KaggriStoreSalesPaymentPolicy> {
+    return api<KaggriStoreSalesPaymentPolicy>("/vendor/payment-policy");
+  },
+
+  async updatePaymentPolicy(payload: {
+    expectedVersion?: number;
+    fullPaymentRequired?: boolean;
+    depositOnReceiptRequired?: boolean;
+    receiptDepositMinBps: number;
+    partialCreditEnabled: boolean;
+    partialMinUpfrontBps?: number | null;
+    partialMaxTermDays?: number | null;
+    fullCreditEnabled: boolean;
+    fullMaxTermDays?: number | null;
+  }): Promise<KaggriStoreSalesPaymentPolicy> {
+    return api<KaggriStoreSalesPaymentPolicy>(
+      "/vendor/payment-policy",
+      "PUT",
+      payload
+    );
+  },
+
+  async listApplications(
+    params: { status?: string; page?: number; limit?: number } = {}
+  ): Promise<KaggriVendorCreditApplicationListResponse> {
+    return api<KaggriVendorCreditApplicationListResponse>(
+      `/vendor/credit-applications${query(params)}`
+    );
+  },
+
+  async approveApplication(
+    applicationId: string,
+    payload: {
+      version: number;
+      creditLimitVnd: number;
+      minUpfrontBps: number;
+      depositOnReceiptAllowed: boolean;
+      minReceiptDepositBps: number;
+      partialCreditAllowed: boolean;
+      fullCreditAllowed: boolean;
+      termDays: number;
+      effectiveFrom: string;
+      effectiveTo?: string;
+      overdueBlock: boolean;
+      graceMinutes: number;
+      reason?: string;
+    }
+  ): Promise<unknown> {
+    return api(
+      `/vendor/credit-applications/${applicationId}/approve`,
+      "POST",
+      payload
+    );
+  },
+
+  async rejectApplication(
+    applicationId: string,
+    payload: { version: number; reason: string }
+  ): Promise<unknown> {
+    return api(
+      `/vendor/credit-applications/${applicationId}/reject`,
+      "POST",
+      payload
+    );
+  },
+
+  async listAccounts(
+    params: { status?: string; page?: number; limit?: number } = {}
+  ): Promise<KaggriVendorCreditAccountListResponse> {
+    return api<KaggriVendorCreditAccountListResponse>(
+      `/vendor/credit-accounts${query(params)}`
+    );
+  },
+
+  async updateAccount(
+    accountId: string,
+    payload: {
+      version: number;
+      action: "SUSPEND" | "REACTIVATE";
+      reason: string;
+    }
+  ): Promise<KaggriVendorCreditAccount> {
+    return api<KaggriVendorCreditAccount>(
+      `/vendor/credit-accounts/${accountId}`,
+      "PATCH",
+      payload
+    );
+  },
+};
+
+// ===== Vendor Debt, Extensions, Settlement & Payout (Phase 2) =====
+export const vendorDebtService = {
+  async getSummary(): Promise<KaggriVendorDebtSummary> {
+    return api<KaggriVendorDebtSummary>("/vendor/debts/summary");
+  },
+
+  async listPayables(
+    params: { status?: string; page?: number; limit?: number } = {}
+  ): Promise<KaggriVendorPayableListResponse> {
+    return api<KaggriVendorPayableListResponse>(
+      `/vendor/debts/payables${query(params)}`
+    );
+  },
+
+  async listReceivables(
+    params: { status?: string; dueStatus?: string; page?: number; limit?: number } = {}
+  ): Promise<KaggriReceivableListResponse> {
+    return api<KaggriReceivableListResponse>(
+      `/vendor/debts/receivables${query(params)}`
+    );
+  },
+
+  async listExtensions(
+    params: { status?: string; page?: number; limit?: number } = {}
+  ): Promise<KaggriVendorExtensionListResponse> {
+    return api<KaggriVendorExtensionListResponse>(
+      `/vendor/extension-requests${query(params)}`
+    );
+  },
+
+  async approveExtension(
+    extensionId: string,
+    payload: { version: number; reason: string; newDueAt?: string }
+  ): Promise<KaggriVendorExtensionRequest> {
+    return api<KaggriVendorExtensionRequest>(
+      `/vendor/extension-requests/${extensionId}/approve`,
+      "POST",
+      payload
+    );
+  },
+
+  async rejectExtension(
+    extensionId: string,
+    payload: { version: number; reason: string }
+  ): Promise<KaggriVendorExtensionRequest> {
+    return api<KaggriVendorExtensionRequest>(
+      `/vendor/extension-requests/${extensionId}/reject`,
+      "POST",
+      payload
+    );
+  },
+
+  async listBankAccounts(): Promise<KaggriVendorBankAccount[]> {
+    return api<KaggriVendorBankAccount[]>("/vendor/bank-accounts");
+  },
+
+  async createBankAccount(payload: {
+    bankName: string;
+    accountHolder: string;
+    accountNumber: string;
+    isDefault?: boolean;
+  }): Promise<KaggriVendorBankAccount> {
+    return api<KaggriVendorBankAccount>("/vendor/bank-accounts", "POST", payload);
+  },
+
+  async listSettlements(
+    params: { status?: string; page?: number; limit?: number } = {}
+  ): Promise<KaggriVendorSettlementListResponse> {
+    return api<KaggriVendorSettlementListResponse>(
+      `/vendor/settlements${query(params)}`
+    );
+  },
+
+  async confirmSettlement(
+    settlementId: string,
+    revision: number
+  ): Promise<unknown> {
+    return api(`/vendor/settlements/${settlementId}/confirm`, "POST", {
+      revision,
+    });
+  },
+
+  async disputeSettlement(
+    settlementId: string,
+    payload: { revision: number; reason: string }
+  ): Promise<unknown> {
+    return api(`/vendor/settlements/${settlementId}/dispute`, "POST", payload);
+  },
+
+  async listPayouts(
+    params: { status?: string; page?: number; limit?: number } = {}
+  ): Promise<KaggriVendorPayoutListResponse> {
+    return api<KaggriVendorPayoutListResponse>(
+      `/vendor/payouts${query(params)}`
+    );
   },
 };

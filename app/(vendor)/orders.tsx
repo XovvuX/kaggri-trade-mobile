@@ -39,6 +39,12 @@ const TABS = [
 
 function matchesVendorTab(order: KaggriVendorOrder, tabKey: string): boolean {
   if (tabKey === "ALL") return true;
+  if (tabKey === "PAID") {
+    return order.status === "PAID" || order.status === "FINANCIAL_AUTHORIZED";
+  }
+  if (tabKey === "READY_TO_SHIP") {
+    return order.status === "READY_TO_SHIP" || order.status === "SHIPPED";
+  }
   if (tabKey === "COMPLETED") {
     return order.status === "DELIVERED" || order.status === "COMPLETED";
   }
