@@ -1,82 +1,107 @@
 # Kaggri-Trade Mobile
 
-Ứng dụng di động sàn thương mại nông sản B2B **Kaggri-Trade** — kết nối trực tiếp nhà vườn, hợp tác xã (Vendor) với đối tác thu mua (Buyer).
+Ứng dụng di động sàn thương mại nông sản B2B **Kaggri-Trade** — kết nối trực tiếp nhà vườn, hợp tác xã (Vendor) với đối tác thu mua (Buyer) trên cùng hệ thống Backend với bản Web.
 
 ---
 
 ## 1. Công nghệ sử dụng
 
 - **Expo SDK 58** + **Expo Router** (file-based routing)
-- **React 19.3** + **React Native 0.88.1** + **TypeScript**
-- **Zustand** (quản lý state giỏ hàng, checkout, xác thực)
-- **react-native-webview** (tích hợp cổng thanh toán PayOS ngay trong ứng dụng)
-- **expo-document-picker** & **expo-image-picker** (tải lên tài liệu pháp lý và chữ ký điện tử)
+- **React 19.3** + **React Native 0.88.1** + **TypeScript (strict)**
+- **Zustand** (quản lý state xác thực, giỏ hàng, checkout)
+- **expo-file-system** (tải & lưu cache ảnh cục bộ trên thiết bị cho Expo Go)
+- **react-native-webview** (tích hợp thanh toán PayOS ngay trong ứng dụng)
+- **expo-document-picker** & **expo-image-picker** (tải lên hồ sơ pháp lý và chữ ký điện tử)
 
 ---
 
-## 2. Cấu trúc thư mục
+## 2. Tính năng chính
+
+### Luồng Người mua (Buyer)
+- **Chợ nông sản & Chi tiết sản phẩm:** tìm kiếm, lọc theo danh mục / vùng trồng / tình trạng hàng / khoảng giá, xem bảng giá sỉ theo số lượng (MOQ) và gallery ảnh.
+- **Giỏ hàng, Báo giá & Đặt đơn:** đồng bộ giỏ hàng với Backend, tạo báo giá checkout (có hiệu lực 15 phút), chọn phương thức thanh toán theo từng nhà cung cấp (`FULL_PAYMENT`, `DEPOSIT_ON_RECEIPT`, `PARTIAL_CREDIT`, `FULL_CREDIT`).
+- **Thanh toán & Theo dõi đơn hàng:** thanh toán PayOS in-app WebView hoặc mô phỏng, theo dõi tiến độ đơn, lịch sử trạng thái và xác nhận nghiệm thu hàng.
+- **Tín dụng & Công nợ:** nộp hồ sơ xin hạn mức mua chịu theo nhà cung cấp, theo dõi tổng công nợ / khoản phải trả / quá hạn, xin gia hạn và thanh toán công nợ.
+
+### Luồng Nhà cung cấp (Vendor)
+- **Tổng quan & Quản lý sản phẩm:** xem trạng thái đủ điều kiện bán hàng, tạo/sửa sản phẩm, gửi duyệt, bật/tắt hiển thị, điều chỉnh tồn kho & cấu hình đặt trước (preorder).
+- **Quản lý đơn hàng B2B:** xác nhận/từ chối đơn đặt trước, chuẩn bị hàng, phân bổ tồn kho, sẵn sàng giao và cập nhật giao hàng.
+- **Onboarding & Hợp đồng điện tử:** lưu nháp, upload/xóa tài liệu pháp lý, nộp hồ sơ xét duyệt, theo dõi lịch sử duyệt và ký thỏa thuận hợp tác điện tử.
+- **Chính sách thanh toán, Tín dụng & Đối soát:** cấu hình chính sách bán hàng/tín dụng gian hàng, duyệt hồ sơ mua chịu của Buyer, theo dõi công nợ phải thu, kỳ đối soát (settlement) và lịch sử chi trả (payout).
+
+> **Lưu ý:** Một số màn hình phụ trợ (`buyer/dispute`, `buyer/subscriptions`, `vendor/supply-plan`, `vendor/subscriptions`, `vendor/disputes`, `vendor/quotes`, `vendor/chat/[id]`) hiện dùng dữ liệu/trạng thái cục bộ để mô phỏng luồng UI.
+
+---
+
+## 3. Cấu trúc thư mục
 
 ```text
 apps/mobile/
 ├── app/
 │   ├── _layout.tsx                 # Root Stack Navigator
-│   ├── index.tsx                   # Điều hướng thẳng vào Chợ Nông Sản
+│   ├── index.tsx                   # Điều hướng vào Chợ Nông Sản
 │   ├── auth/
 │   │   ├── login.tsx               # Đăng nhập (Buyer / Vendor)
 │   │   └── register.tsx            # Đăng ký tài khoản
 │   ├── (buyer)/                    # Luồng Người mua (Bottom Tabs)
 │   │   ├── _layout.tsx
 │   │   ├── index.tsx               # Chợ Nông Sản (Tìm kiếm, Bộ lọc Sheet, FlatList 2 cột)
-│   │   ├── orders.tsx              # Đơn mua của tôi (Underline Tabs + Badge đếm đơn)
-│   │   └── profile.tsx             # Trung tâm tài khoản Buyer (Account Hub)
+│   │   ├── orders.tsx              # Đơn mua của tôi (Tabs + Badge đếm đơn)
+│   │   └── profile.tsx             # Trung tâm tài khoản Buyer
 │   ├── buyer/
-│   │   ├── product/[id].tsx        # Chi tiết nông sản (Gallery, Bảng giá sỉ, Snackbar)
+│   │   ├── product/[id].tsx        # Chi tiết nông sản (Gallery, Bảng giá sỉ)
 │   │   ├── cart.tsx                # Giỏ hàng thu mua (đồng bộ API Backend)
-│   │   ├── checkout.tsx            # Thông tin giao nhận, VAT & Báo giá (15 phút)
-│   │   ├── payment.tsx             # Thanh toán PayOS in-app WebView
+│   │   ├── checkout.tsx            # Địa chỉ giao nhận, báo giá & chọn phương thức TT/công nợ
+│   │   ├── payment.tsx             # Thanh toán đơn hàng (PayOS WebView / Mock)
 │   │   ├── order-success.tsx       # Xác nhận đặt hàng / thanh toán thành công
-│   │   ├── order/[id].tsx          # Chi tiết đơn hàng & Tiến độ 4 bước
-│   │   ├── profile-edit.tsx        # Chỉnh sửa hồ sơ & thông tin xuất hóa đơn
+│   │   ├── order/[id].tsx          # Chi tiết đơn hàng, lịch sử trạng thái & nghiệm thu
+│   │   ├── credit-application.tsx  # Đăng ký hạn mức tín dụng mua chịu
+│   │   ├── debts.tsx               # Tổng quan công nợ, khoản phải trả & xin gia hạn
+│   │   ├── debt-payment.tsx        # Thanh toán công nợ (PayOS / Mock)
+│   │   ├── profile-edit.tsx        # Chỉnh sửa hồ sơ cá nhân & doanh nghiệp
 │   │   ├── dispute.tsx             # Khiếu nại & Tranh chấp (UI mô phỏng cục bộ)
 │   │   └── subscriptions.tsx       # Đơn giao định kỳ (UI mô phỏng cục bộ)
 │   ├── (vendor)/                   # Luồng Nhà cung cấp (Bottom Tabs)
 │   │   ├── _layout.tsx
 │   │   ├── index.tsx               # Tổng quan KPI & Vận hành nhanh
-│   │   ├── orders.tsx              # Quản lý đơn hàng B2B (Tabs + Badge)
+│   │   ├── orders.tsx              # Quản lý đơn bán B2B
 │   │   ├── products.tsx            # Danh sách nông sản của tôi + FAB Đăng bán
 │   │   └── profile.tsx             # Trung tâm tài khoản Vendor
 │   └── vendor/
-│       ├── order/[id].tsx          # Chi tiết & xử lý đơn (Preorder, Kho, Giao hàng)
+│       ├── order/[id].tsx          # Xử lý đơn bán (Preorder, Kho, Giao hàng)
 │       ├── product-edit.tsx        # Tạo / Sửa sản phẩm & gửi xét duyệt
-│       ├── inventory.tsx           # Quản lý tồn kho & cấu hình đặt trước
+│       ├── inventory.tsx           # Điều chỉnh tồn kho & cấu hình đặt trước
 │       ├── onboarding-form.tsx     # Hồ sơ pháp lý, upload/xóa tài liệu & lịch sử duyệt
 │       ├── agreement.tsx           # Thỏa thuận hợp tác & ký số điện tử
+│       ├── payment-policy.tsx      # Cấu hình chính sách thanh toán gian hàng
+│       ├── credit.tsx              # Duyệt hồ sơ tín dụng & quản lý tài khoản công nợ Buyer
+│       ├── settlement.tsx          # Công nợ phải thu, kỳ đối soát & chi trả (Payout)
 │       ├── supply-plan.tsx         # Kế hoạch thu hoạch (UI mô phỏng cục bộ)
 │       ├── subscriptions.tsx       # Đề xuất đơn định kỳ (UI mô phỏng cục bộ)
 │       ├── disputes.tsx            # Tranh chấp & Bồi hoàn (UI mô phỏng cục bộ)
-│       ├── settlement.tsx          # Ví & Đối soát (UI mô phỏng cục bộ)
 │       ├── quotes.tsx              # Tạo báo giá sỉ (UI mô phỏng cục bộ)
 │       └── chat/[id].tsx           # Phòng đàm phán khách sỉ (UI mô phỏng cục bộ)
 └── src/
-    ├── components/                 # UI Components dùng chung (Button, Input, Header, ProductCard...)
-    ├── services/                   # API client (`api.ts`) & Service layer
+    ├── components/                 # UI Components dùng chung (RemoteImage, ProductCard, OrderCard...)
+    ├── data/                       # Dữ liệu dự phòng khi Backend offline
+    ├── services/                   # API client (`api.ts`) & Service layer (`index.ts`)
     ├── stores/                     # Zustand stores (`auth-store`, `cart-store`, `checkout-store`)
     ├── theme/                      # Design tokens (màu sắc, typography, spacing, tabularNums)
     ├── types/                      # TypeScript types
-    └── utils/                      # Helpers (định dạng tiền tệ, ngày, trạng thái đơn)
+    └── utils/                      # Helpers (`index.ts`, `image-cache.ts`)
 ```
 
 ---
 
-## 3. Yêu cầu môi trường
+## 4. Yêu cầu môi trường
 
-- **Node.js** (>= 18 khuyến nghị) và **npm**
+- **Node.js** `>= 18` và **npm**
 - **Backend Kaggri-Trade** đang chạy (mặc định tại cổng `3000`, prefix `/api/v1`)
-- Trên điện thoại thật: cài ứng dụng **Expo Go** (từ App Store hoặc Google Play)
+- Trên điện thoại thật: ứng dụng **Expo Go** (App Store / Google Play)
 
 ---
 
-## 4. Cài đặt & Chạy dự án
+## 5. Cài đặt & Chạy dự án
 
 ### Bước 1: Cài đặt thư viện
 ```powershell
@@ -85,26 +110,26 @@ npm install
 ```
 
 ### Bước 2: Cấu hình biến môi trường (`.env`)
-Tạo file `.env` ngay trong thư mục `apps/mobile/` (nếu chưa có):
+Tạo file `.env` trong thư mục `apps/mobile/` (không commit file `.env` lên Git):
 
 ```env
 EXPO_PUBLIC_API_BASE_URL=http://localhost:3000/api/v1
 ```
 
 > **Cơ chế tự động nhận IP LAN trên Expo Go:**  
-> Khi chạy trên điện thoại thật qua cùng mạng Wi-Fi, `src/services/api.ts` sẽ tự động đọc IP LAN của máy tính đang chạy Metro (`Constants.expoConfig.hostUri`) để kết nối tới cổng `3000` của Backend (nếu `EXPO_PUBLIC_API_BASE_URL` đang là `localhost` hoặc IP nội bộ).  
-> Nếu deploy lên server công khai (`https://...`), app sẽ ưu tiên dùng nguyên URL trong `EXPO_PUBLIC_API_BASE_URL`.
+> Khi chạy trên điện thoại thật qua cùng mạng Wi-Fi, `src/services/api.ts` sẽ tự động đọc IP LAN của máy tính đang chạy Metro (`Constants.expoConfig.hostUri`) để gọi cổng `3000` của Backend (nếu `EXPO_PUBLIC_API_BASE_URL` đang là `localhost` hoặc IP nội bộ).  
+> Nếu cấu hình domain công khai (`https://...`), ứng dụng sẽ ưu tiên dùng trực tiếp URL trong `EXPO_PUBLIC_API_BASE_URL`.
 
 ### Bước 3: Khởi động ứng dụng
 ```powershell
 npx expo start -c
 ```
 
-Sau khi Metro Bundler khởi động, bạn có thể:
-- **Điện thoại thật (Android / iOS):** Mở **Expo Go** và quét mã QR hiển thị trên terminal (đảm bảo điện thoại và máy tính dùng **chung một mạng Wi-Fi**).
-- **Trình duyệt Web:** Nhấn phím `w`.
-- **Android Emulator:** Nhấn phím `a`.
-- **iOS Simulator (macOS):** Nhấn phím `i`.
+Sau khi Metro Bundler khởi động:
+- **Điện thoại thật (Android / iOS):** Mở **Expo Go** và quét mã QR trên terminal (điện thoại và máy tính dùng **chung mạng Wi-Fi**).
+- **Trình duyệt Web:** Nhấn phím `w` (hoặc `npm run web`).
+- **Android Emulator:** Nhấn phím `a` (hoặc `npm run android`).
+- **iOS Simulator (macOS):** Nhấn phím `i` (hoặc `npm run ios`).
 
 ### Bước 4: Kiểm tra TypeScript
 ```powershell
@@ -113,14 +138,29 @@ npx tsc --noEmit
 
 ---
 
-## 5. Khắc phục lỗi kết nối Backend trên Expo Go
+## 6. Cơ chế tải & cache ảnh sản phẩm trên Expo Go
 
-Nếu bản Web chạy bình thường nhưng điện thoại dùng Expo Go không gọi được API Backend:
+Ứng dụng dùng component dùng chung `src/components/RemoteImage.tsx` kết hợp bộ tải và cache `src/utils/image-cache.ts`:
 
-1. **Mở cổng `3000` trên Windows Firewall** (mở PowerShell với quyền **Administrator**):
+- **Trên Web:** Render trực tiếp thẻ `<Image>` qua trình duyệt.
+- **Trên Native (Expo Go Android / iOS):**
+  - Tải ảnh qua `expo-file-system` (`File.downloadFileAsync`) lưu vào thư mục cache cục bộ của thiết bị (`kaggri-img-cache`), tránh lỗi React Native Fabric `<Image>` bỏ qua custom `headers` trên Android.
+  - Tự động gửi `User-Agent` tuân thủ chuẩn Wikimedia Policy cho cả URL Wikimedia Commons lẫn endpoint `/api/v1/products/:id/images/:imageId` có `302 Redirect` (bỏ qua custom header nếu phát hiện presigned Cloud URL).
+  - Hàng đợi giới hạn đồng thời tối đa 3 request, gộp trùng URL đang tải, giảm bậc kích thước thumbnail cho danh sách (`330px` / `500px`) và retry 1 lần có backoff khi gặp `429`/`503`.
+  - Tự động hiển thị fallback (emoji/placeholder) khi đang tải hoặc ảnh lỗi.
+
+---
+
+## 7. Khắc phục lỗi thường gặp trên Expo Go
+
+### Không kết nối được Backend qua LAN
+1. **Mở cổng `3000` trên Windows Firewall** (PowerShell quyền **Administrator**):
    ```powershell
    New-NetFirewallRule -DisplayName "Kaggri Backend 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow
    ```
-2. **Kiểm tra cấu hình `HOST` của Backend:** Đảm bảo Backend lắng nghe trên `0.0.0.0` (không phải `127.0.0.1`).
-3. **Kiểm tra mạng Wi-Fi:** Điện thoại và máy tính phải cùng mạng Wi-Fi (tránh Wi-Fi công cộng có bật *Client Isolation*).
-4. **Kiểm tra nhanh từ trình duyệt điện thoại:** Mở `http://<IP_MAY_TINH>:3000/api/docs` trên Safari/Chrome của điện thoại. Nếu mở được Swagger nghĩa là kết nối LAN đã thông, hãy chạy lại `npx expo start -c`.
+2. **Kiểm tra `HOST` của Backend:** Đảm bảo Backend lắng nghe trên `0.0.0.0` (không phải `127.0.0.1`).
+3. **Kiểm tra Wi-Fi:** Điện thoại và máy tính phải cùng mạng Wi-Fi (tránh Wi-Fi công cộng bật *Client Isolation*).
+4. **Kiểm tra nhanh từ trình duyệt điện thoại:** Mở `http://<IP_MAY_TINH>:3000/api/docs`. Nếu mở được Swagger nghĩa là mạng LAN đã thông.
+
+### Ảnh sản phẩm chưa cập nhật sau khi cài gói mới
+- Chạy lại `npx expo start -c` để xóa cache Metro và reload ứng dụng trên Expo Go.
