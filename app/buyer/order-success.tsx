@@ -11,7 +11,7 @@ import {
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors, fontSize, fontWeight, spacing, borderRadius, shadows } from "@/theme";
+import { colors, fontSize, fontWeight, spacing, borderRadius, shadows, serifFont, tabularNums } from "@/theme";
 import { formatVND, getParentOrderStatusText } from "@/utils";
 import { useCheckoutStore } from "@/stores/checkout-store";
 import { orderService } from "@/services";
@@ -59,7 +59,10 @@ export default function OrderSuccessScreen() {
 
   const orderNumber = order?.orderNumber || "—";
   const totalVnd = order?.totalVnd ?? 0;
-  const isPaid = order?.paymentStatus === "PAID";
+  const isPaid =
+    order?.paymentStatus === "PAID" ||
+    order?.paymentStatus === "SUCCEEDED" ||
+    order?.status === "PAID";
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -135,7 +138,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginBottom: 8,
   },
-  title: { fontSize: fontSize.xl, fontWeight: fontWeight.bold, color: colors.onSurface },
+  title: { fontFamily: serifFont, fontSize: 22, color: colors.onSurface },
   subtitle: { fontSize: fontSize.sm, color: colors.onSurfaceVariant, textAlign: "center" },
   infoCard: {
     width: "100%",
@@ -148,7 +151,7 @@ const styles = StyleSheet.create({
   infoRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   infoLabel: { fontSize: fontSize.xs, color: colors.onSurfaceVariant },
   codeText: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.primary },
-  infoValue: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.onSurface },
+  infoValue: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.onSurface, ...tabularNums },
   statusText: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: colors.secondary },
   divider: { height: 1, backgroundColor: colors.line },
   actions: { width: "100%", gap: 10, marginTop: 8 },

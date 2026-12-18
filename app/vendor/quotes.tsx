@@ -109,7 +109,7 @@ export default function VendorQuotesScreen() {
   const handleSubmitQuote = () => {
     Alert.alert(
       "Xác thực chữ ký số & Gửi báo giá",
-      "Báo giá chính thức #BG-20261016-8831 kèm điều khoản ký quỹ Escrow VOVU sẽ được gửi trực tiếp vào phòng hội thoại với Chuỗi Siêu Thị Thực Phẩm Xanh.",
+      "Báo giá chính thức #BG-20261016-8831 kèm điều khoản ký quỹ Escrow Kaggri sẽ được gửi trực tiếp vào phòng hội thoại với Chuỗi Siêu Thị Thực Phẩm Xanh.",
       [
         { text: "Xem lại", style: "cancel" },
         {
@@ -157,6 +157,12 @@ export default function VendorQuotesScreen() {
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+        <View style={styles.mockBanner}>
+          <MaterialIcons name="info-outline" size={16} color={colors.badgeAmberText} />
+          <Text style={styles.mockBannerText}>
+            Dữ liệu mô phỏng cục bộ — Tạo báo giá sỉ đang chờ API Backend.
+          </Text>
+        </View>
         {/* 1. Sub-bar / HTX Status Banner */}
         <View style={styles.htxBanner}>
           <View style={styles.htxBannerTop}>
@@ -323,7 +329,7 @@ export default function VendorQuotesScreen() {
 
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 }}>
               <MaterialIcons name="verified-user" size={16} color={colors.primary} />
-              <Text style={styles.escrowGuaranteeText}>Bảo hộ thanh toán Escrow 100% qua VOVU</Text>
+              <Text style={styles.escrowGuaranteeText}>Bảo hộ thanh toán Escrow 100% qua Kaggri</Text>
             </View>
           </View>
         </View>
@@ -936,4 +942,21 @@ const styles = StyleSheet.create({
   sendQuoteBtnText: { fontSize: 12, fontWeight: fontWeight.bold, color: colors.onPrimary },
   signCertRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4 },
   signCertText: { fontSize: 9, color: colors.onSurfaceVariant },
+  mockBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: colors.badgeAmberBg,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: "#eadcc3",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  mockBannerText: {
+    flex: 1,
+    fontSize: 11.5,
+    color: colors.badgeAmberText,
+    fontWeight: fontWeight.semibold,
+  },
 });

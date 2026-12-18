@@ -1,10 +1,10 @@
 import React from "react";
-import { View, Text, Pressable, Image, StyleSheet, ViewStyle } from "react-native";
+import { View, Text, Pressable, StyleSheet, ViewStyle } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { colors, fontSize, fontWeight, spacing, borderRadius } from "@/theme";
+import { RemoteImage } from "./RemoteImage";
 import { StatusBadge } from "./StatusBadge";
 import { VerifiedBadge } from "./VerifiedBadge";
-import { resolveImageSource } from "@/services/api";
 
 type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
 
@@ -38,8 +38,6 @@ type Props = {
 };
 
 export function OrderCard({ order, style, onPress }: Props) {
-  const [brokenImages, setBrokenImages] = React.useState<Record<number, boolean>>({});
-
   return (
     <Pressable
       onPress={onPress || order.onPress}
@@ -74,23 +72,17 @@ export function OrderCard({ order, style, onPress }: Props) {
       <View style={styles.divider} />
 
       {/* Items */}
-      {order.items.slice(0, 2).map((item, i) => {
-        const imgSource = resolveImageSource(item.image);
-        return (
-          <View key={i} style={styles.itemRow}>
-            <View style={styles.itemImage}>
-              {imgSource && !brokenImages[i] ? (
-                <Image
-                  source={imgSource}
-                  style={styles.itemImg}
-                  onError={() =>
-                    setBrokenImages((prev) => ({ ...prev, [i]: true }))
-                  }
-                />
-              ) : (
-                <Text style={styles.itemEmoji}>{item.emoji}</Text>
-              )}
-            </View>
+      {order.items.slice(0, 2).map((item, i) => (
+        <View key={i} style={styles.itemRow}>
+          <View style={styles.itemImage}>
+            <RemoteImage
+              uri={item.image}
+              preferredWidth={330}
+              style={styles.itemImg}
+              resizeMode="cover"
+              fallback={<Text style={styles.itemEmoji}>{item.emoji}</Text>}
+            />
+          </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <View style={styles.itemTopRow}>
               <Text style={styles.itemName} numberOfLines={1}>
@@ -106,10 +98,9 @@ export function OrderCard({ order, style, onPress }: Props) {
               </Text>
               <Text style={styles.itemQty}>SL: {item.qty}</Text>
             </View>
-            </View>
           </View>
-        );
-      })}
+        </View>
+      ))}
 
       {order.items.length > 2 && (
         <Text style={styles.moreItems}>+{order.items.length - 2} sản phẩm khác</Text>

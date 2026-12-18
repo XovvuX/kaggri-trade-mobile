@@ -60,8 +60,14 @@ export function Header({
     >
       <View style={styles.row}>
         {leftIcon && (
-          <Pressable onPress={onLeftPress} style={styles.iconBtn} hitSlop={8}>
-            <MaterialIcons name={leftIcon} size={20} color={colors.text} />
+          <Pressable
+            onPress={onLeftPress}
+            style={styles.iconBtn}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+          >
+            <MaterialIcons name={leftIcon} size={22} color={colors.text} />
           </Pressable>
         )}
         <View style={styles.titleContainer}>
@@ -70,7 +76,7 @@ export function Header({
           ) : (
             <>
               {eyebrow && <Text style={styles.eyebrow}>{eyebrow}</Text>}
-              <Text style={styles.title} numberOfLines={1}>
+              <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
                 {title}
               </Text>
               {subtitle && (
@@ -84,8 +90,15 @@ export function Header({
         {rightActions && (
           <View style={styles.actions}>
             {rightActions.map((a, i) => (
-              <Pressable key={i} onPress={a.onPress} style={styles.actionBtn} hitSlop={6}>
-                <MaterialIcons name={a.icon} size={19} color={colors.text} />
+              <Pressable
+                key={i}
+                onPress={a.onPress}
+                style={styles.actionBtn}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel={a.icon}
+              >
+                <MaterialIcons name={a.icon} size={20} color={colors.text} />
                 {a.badge !== undefined && a.badge > 0 && (
                   <View style={styles.badge}>
                     <Text style={styles.badgeText}>{a.badge}</Text>
@@ -114,9 +127,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   iconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 7,
+    width: 40,
+    height: 40,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.bg,
@@ -152,9 +165,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   actionBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 7,
+    width: 40,
+    height: 40,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.panel,

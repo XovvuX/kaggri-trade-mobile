@@ -1,8 +1,8 @@
 import React from "react";
-import { View, Text, Pressable, Image, StyleSheet, ViewStyle } from "react-native";
+import { View, Text, Pressable, StyleSheet, ViewStyle } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
-import { colors, fontSize, fontWeight, borderRadius } from "@/theme";
-import { resolveImageSource } from "@/services/api";
+import { colors, fontSize, fontWeight, borderRadius, tabularNums } from "@/theme";
+import { RemoteImage } from "./RemoteImage";
 import { StatusBadge } from "./StatusBadge";
 
 export type Product = {
@@ -37,13 +37,6 @@ type Props = {
 };
 
 export function ProductCard({ product, onPress, style }: Props) {
-  const [imgBroken, setImgBroken] = React.useState(false);
-
-  React.useEffect(() => {
-    setImgBroken(false);
-  }, [product.image]);
-
-  const imgSource = resolveImageSource(product.image);
   const categoryLabel = product.category
     ? CATEGORY_MAP[product.category] ?? product.category
     : "Nông sản";
@@ -66,25 +59,27 @@ export function ProductCard({ product, onPress, style }: Props) {
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${product.name}, ${product.price} đồng mỗi ${product.unit}, ${availabilityLabel}`}
       style={({ pressed }) => [
         styles.card,
-        pressed && { opacity: 0.94, borderColor: "#b8c7b3" },
+        pressed && { opacity: 0.94, borderColor: colors.primaryFixedDim },
         style,
       ]}
     >
       {/* Top photo / placeholder matching .card-photo */}
       <View style={styles.cardPhoto}>
-        {imgSource && !imgBroken ? (
-          <Image
-            source={imgSource}
-            style={styles.photoImage}
-            onError={() => setImgBroken(true)}
-          />
-        ) : (
-          <View style={styles.placeholderWrap}>
-            <Text style={styles.emoji}>{product.emoji || "🌾"}</Text>
-          </View>
-        )}
+        <RemoteImage
+          uri={product.image}
+          preferredWidth={500}
+          style={styles.photoImage}
+          resizeMode="cover"
+          fallback={
+            <View style={styles.placeholderWrap}>
+              <Text style={styles.emoji}>{product.emoji || "🌾"}</Text>
+            </View>
+          }
+        />
       </View>
 
       {/* Body matching .card-body */}
@@ -179,25 +174,25 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   categoryText: {
-    fontSize: 10,
+    fontSize: fontSize["label-sm"],
     fontWeight: fontWeight.bold,
-    color: "#6b7768",
+    color: colors.textSecondary,
     flex: 1,
   },
   name: {
-    fontSize: 13,
+    fontSize: fontSize["title-sm"],
     fontWeight: fontWeight.bold,
     color: colors.dark,
-    lineHeight: 17,
-    minHeight: 34,
+    lineHeight: 20,
+    minHeight: 40,
   },
   originRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 3,
+    gap: 4,
   },
   originText: {
-    fontSize: 11,
+    fontSize: fontSize["body-sm"],
     color: colors.muted,
     flex: 1,
   },
@@ -212,15 +207,16 @@ const styles = StyleSheet.create({
     fontSize: fontSize["price-display"],
     fontWeight: fontWeight.extrabold,
     color: colors.greenAccent,
+    ...tabularNums,
   },
   priceUnit: {
-    fontSize: 11,
-    color: "#6e786c",
+    fontSize: fontSize["label-sm"],
+    color: colors.textSecondary,
   },
   moqText: {
-    fontSize: 10,
+    fontSize: fontSize["label-sm"],
     color: colors.muted,
-    marginTop: 1,
+    marginTop: 2,
   },
   cardVendor: {
     flexDirection: "row",
@@ -229,12 +225,12 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     marginTop: 4,
     borderTopWidth: 1,
-    borderTopColor: "#edf0e9",
+    borderTopColor: colors.borderLight,
   },
   vendorName: {
     flex: 1,
-    fontSize: 11,
-    color: "#587055",
+    fontSize: fontSize["label-sm"],
+    color: colors.greenAccent,
     fontWeight: fontWeight.medium,
   },
 });

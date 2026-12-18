@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -9,17 +9,30 @@ import {
   Switch,
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
 import { colors, fontSize, fontWeight, spacing, borderRadius, shadows } from "@/theme";
+import { Stepper } from "@/components/Stepper";
 import { useCartStore } from "@/stores/cart-store";
 import { useCheckoutStore } from "@/stores/checkout-store";
 import { useAuthStore } from "@/stores/auth-store";
-import { checkoutService, orderService } from "@/services";
-import { createIdempotencyKey } from "@/services/api";
-import { formatVND } from "@/utils";
+import { checkoutService, creditService, orderService } from "@/services";
+import {
+  createIdempotencyKey,
+  type KaggriCheckoutPaymentOptionsResponse,
+  type KaggriCheckoutVendorSelection,
+  type KaggriDebtPaymentMode,
+} from "@/services/api";
+import {
+  computeUpfrontGoodsVnd,
+  formatVND,
+  getCreditBlockedReasonText,
+  getPaymentModeLabel,
+} from "@/utils";
 
 type PaymentMethodOption = {
   id: "vietqr" | "escrow_bank_transfer" | "b2b_credit_line";
@@ -89,13 +102,11 @@ export default function CheckoutScreen() {
   const [deliveryNote, setDeliveryNote] = useState(storeAddress.deliveryNote || "");
 
   // 2. VAT Invoice
-  const [invoiceRequested, setInvoiceRequested] = useState(true);
-  const [invoiceCompany, setInvoiceCompany] = useState(user?.company || "HTX Bách Hóa Xanh");
-  const [invoiceTaxCode, setInvoiceTaxCode] = useState(user?.taxCode || "0312345678");
-  const [invoiceAddress, setInvoiceAddress] = useState(
-    "128 Đường số 7, Phường Bình Trị Đông B, Quận Bình Tân, TP. Hồ Chí Minh"
-  );
-  const [invoiceEmail, setInvoiceEmail] = useState(user?.email || "hoadon@bachhoaxanh.example");
+  const [invoiceRequested, setInvoiceRequested] = useState(Boolean(user?.company));
+  const [invoiceCompany, setInvoiceCompany] = useState(user?.company || "");
+  const [invoiceTaxCode, setInvoiceTaxCode] = useState(user?.taxCode || "");
+  const [invoiceAddress, setInvoiceAddress] = useState("");
+  const [invoiceEmail, setInvoiceEmail] = useState(user?.email || "");
 
   // 3. Payment Method
   const [selectedMethod, setSelectedMethod] =
@@ -103,6 +114,16 @@ export default function CheckoutScreen() {
 
   const [previewLoading, setPreviewLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [paymentOptions, setPaymentOptions] =
+    useState<KaggriCheckoutPaymentOptionsResponse | null>(null);
+  const [optionsLoading, setOptionsLoading] = useState(false);
+  const [optionsError, setOptionsError] = useState<string | null>(null);
+  const [vendorSelectionsMap, setVendorSelectionsMap] = useState<
+    Record<string, { mode: KaggriDebtPaymentMode; upfrontBps: number }>
+  >({});
+  const orderIdempotencyRef = useRef<{ signature: string; key: string } | null>(
+    null
+  );
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -208,6 +229,115 @@ export default function CheckoutScreen() {
 
   const activeQuote = quotes[selectedQuoteIndex] || quotes[0] || null;
 
+  useEffect(() => {
+    if (step !== "quote_review" || !activeQuote?.id) return;
+    let active = true;
+    setOptionsLoading(true);
+    setOptionsError(null);
+    creditService
+      .getCheckoutPaymentOptions(activeQuote.id)
+      .then((res) => {
+        if (!active) return;
+        setPaymentOptions(res);
+        const initial: Record<
+          string,
+          { mode: KaggriDebtPaymentMode; upfrontBps: number }
+        > = {};
+        for (const vg of res.vendorGroups) {
+          const fullOpt =
+            vg.options.find((o) => o.mode === "FULL_PAYMENT" && o.eligible) ||
+            vg.options.find((o) => o.eligible) ||
+            vg.options[0];
+          if (fullOpt) {
+            initial[vg.vendorGroupId] = {
+              mode: fullOpt.mode,
+              upfrontBps: fullOpt.defaultUpfrontBps,
+            };
+          }
+        }
+        setVendorSelectionsMap(initial);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setOptionsError(
+          err instanceof Error
+            ? err.message
+            : "Không thể tải tùy chọn thanh toán công nợ."
+        );
+      })
+      .finally(() => {
+        if (active) setOptionsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [step, activeQuote?.id]);
+
+  const computeGroupPaySummary = (
+    vendorGroupId: string,
+    fallbackGoods: number,
+    fallbackShip: number
+  ) => {
+    const vg = paymentOptions?.vendorGroups.find(
+      (g) => g.vendorGroupId === vendorGroupId
+    );
+    const sel = vendorSelectionsMap[vendorGroupId];
+    const opt = vg?.options.find((o) => o.mode === sel?.mode);
+    if (!vg || !sel || !opt) {
+      return {
+        payNowVnd: fallbackGoods + fallbackShip,
+        creditVnd: 0,
+      };
+    }
+    if (sel.mode === "FULL_PAYMENT") {
+      return {
+        payNowVnd: vg.goodsAmountVnd + vg.shippingFeeVnd,
+        creditVnd: 0,
+      };
+    }
+    if (sel.mode === "FULL_CREDIT") {
+      return {
+        payNowVnd: vg.shippingFeeVnd,
+        creditVnd: vg.goodsAmountVnd,
+      };
+    }
+    const bps = Math.max(
+      opt.minUpfrontBps,
+      Math.min(opt.maxUpfrontBps, sel.upfrontBps)
+    );
+    const upfrontGoods = computeUpfrontGoodsVnd(vg.goodsAmountVnd, bps);
+    return {
+      payNowVnd: upfrontGoods + vg.shippingFeeVnd,
+      creditVnd: Math.max(0, vg.goodsAmountVnd - upfrontGoods),
+    };
+  };
+
+  const totalPayNowVnd = activeQuote
+    ? activeQuote.vendorGroups.reduce(
+        (sum, vg) =>
+          sum +
+          computeGroupPaySummary(
+            vg.id,
+            vg.merchandiseSubtotalVnd,
+            vg.shippingFeeVnd
+          ).payNowVnd,
+        0
+      )
+    : 0;
+
+  const totalCreditVnd = activeQuote
+    ? activeQuote.vendorGroups.reduce(
+        (sum, vg) =>
+          sum +
+          computeGroupPaySummary(
+            vg.id,
+            vg.merchandiseSubtotalVnd,
+            vg.shippingFeeVnd
+          ).creditVnd,
+        0
+      )
+    : 0;
+
   const handleProceedToPayos = async () => {
     if (!activeQuote) return;
     if (activeQuote.isExpired || timeLeftSeconds <= 0) {
@@ -219,13 +349,77 @@ export default function CheckoutScreen() {
       return;
     }
 
+    let vendorSelections: KaggriCheckoutVendorSelection[] | undefined;
+    if (paymentOptions && paymentOptions.checkoutQuoteId === activeQuote.id) {
+      try {
+        vendorSelections = paymentOptions.vendorGroups.map((vg) => {
+          const sel = vendorSelectionsMap[vg.vendorGroupId];
+          const mode = sel?.mode || "FULL_PAYMENT";
+          const opt = vg.options.find((o) => o.mode === mode);
+          if (!opt || !opt.eligible) {
+            throw new Error(
+              `Nhóm hàng ${vg.vendorName} chưa chọn phương thức thanh toán hợp lệ.`
+            );
+          }
+          const groupPay = computeGroupPaySummary(
+            vg.vendorGroupId,
+            vg.goodsAmountVnd,
+            vg.shippingFeeVnd
+          );
+          if (mode !== "FULL_PAYMENT" && groupPay.creditVnd > vg.availableCreditVnd) {
+            throw new Error(
+              `Nhóm hàng ${vg.vendorName} vượt quá hạn mức khả dụng (${formatVND(vg.availableCreditVnd)}). Vui lòng tăng tỷ lệ trả trước.`
+            );
+          }
+          return {
+            vendorGroupId: vg.vendorGroupId,
+            paymentMode: mode,
+            ...(mode === "DEPOSIT_ON_RECEIPT" || mode === "PARTIAL_CREDIT"
+              ? { upfrontBps: sel?.upfrontBps ?? opt.defaultUpfrontBps }
+              : {}),
+            ...(opt.policyVersionId
+              ? { policyVersionId: opt.policyVersionId }
+              : {}),
+            policyFingerprint: opt.policyFingerprint,
+          };
+        });
+      } catch (validationErr) {
+        Alert.alert(
+          "Không thể đặt đơn",
+          validationErr instanceof Error
+            ? validationErr.message
+            : "Vui lòng kiểm tra lại phương thức thanh toán."
+        );
+        return;
+      }
+    }
+
+    const reqSignature = JSON.stringify({
+      quoteId: activeQuote.id,
+      vendorSelections: vendorSelections ?? null,
+    });
+    if (orderIdempotencyRef.current?.signature !== reqSignature) {
+      orderIdempotencyRef.current = {
+        signature: reqSignature,
+        key: createIdempotencyKey(),
+      };
+    }
+
     setSubmitting(true);
     try {
-      const order = await orderService.createOrder(activeQuote.id, createIdempotencyKey());
+      const order = await orderService.createOrder(
+        activeQuote.id,
+        orderIdempotencyRef.current.key,
+        vendorSelections
+      );
+      orderIdempotencyRef.current = null;
       setCreatedOrders([order]);
       await fetchCart();
 
+      const upfrontDue = order.requiredUpfrontTotalVnd ?? order.totalVnd;
       if (
+        upfrontDue <= 0 ||
+        order.status === "FINANCIAL_AUTHORIZED" ||
         order.status === "PENDING_SUPPLIER_CONFIRMATION" ||
         order.status === "AWAITING_VENDOR_CONFIRMATION"
       ) {
@@ -248,24 +442,43 @@ export default function CheckoutScreen() {
   const estimatedItemsTotal = effectiveCartItems.reduce((s, i) => s + i.amount, 0);
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
       <View style={[styles.topBar, { paddingTop: Math.max(insets.top + 8, 12) }]}>
         <Pressable
           onPress={() => (step === "quote_review" ? setStep("form") : router.back())}
           style={styles.iconBtn}
-          hitSlop={6}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại"
         >
-          <MaterialIcons name="arrow-back" size={20} color={colors.onSurface} />
+          <MaterialIcons name="arrow-back" size={22} color={colors.onSurface} />
         </Pressable>
-        <Text style={styles.topTitle}>
+        <Text style={styles.topTitle} accessibilityRole="header">
           {step === "form" ? "Thông tin đặt hàng" : "Chi tiết báo giá xem trước"}
         </Text>
-        <View style={{ width: 36 }} />
+        <View style={{ width: 40 }} />
+      </View>
+
+      <View style={styles.stepperWrap}>
+        <Stepper
+          steps={[
+            { key: "form", label: "Thông tin giao nhận" },
+            { key: "quote", label: "Xem báo giá & Thanh toán" },
+          ]}
+          current={step === "form" ? 0 : 1}
+        />
       </View>
 
       {step === "form" ? (
         <>
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.scroll}
+          >
             {/* 1. Delivery Address */}
             <View style={styles.sectionCard}>
               <View style={styles.sectionHeader}>
@@ -285,43 +498,63 @@ export default function CheckoutScreen() {
                   <TextInput
                     style={styles.input}
                     placeholder="Họ và tên người nhận *"
+                    placeholderTextColor={colors.muted}
+                    autoComplete="name"
+                    textContentType="name"
+                    returnKeyType="next"
                     value={recipientName}
                     onChangeText={setRecipientName}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Số điện thoại *"
+                    placeholderTextColor={colors.muted}
                     keyboardType="phone-pad"
+                    autoComplete="tel"
+                    textContentType="telephoneNumber"
+                    returnKeyType="next"
                     value={recipientPhone}
                     onChangeText={setRecipientPhone}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Tỉnh / Thành phố *"
+                    placeholderTextColor={colors.muted}
+                    returnKeyType="next"
                     value={province}
                     onChangeText={setProvince}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Quận / Huyện"
+                    placeholderTextColor={colors.muted}
+                    returnKeyType="next"
                     value={district}
                     onChangeText={setDistrict}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Phường / Xã *"
+                    placeholderTextColor={colors.muted}
+                    returnKeyType="next"
                     value={ward}
                     onChangeText={setWard}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Số nhà, tên đường *"
+                    placeholderTextColor={colors.muted}
+                    autoComplete="street-address"
+                    textContentType="fullStreetAddress"
+                    returnKeyType="next"
                     value={addressLine}
                     onChangeText={setAddressLine}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Ghi chú giao hàng"
+                    placeholderTextColor={colors.muted}
+                    returnKeyType="done"
                     value={deliveryNote}
                     onChangeText={setDeliveryNote}
                   />
@@ -359,25 +592,37 @@ export default function CheckoutScreen() {
                   <TextInput
                     style={styles.input}
                     placeholder="Tên đơn vị / Doanh nghiệp"
+                    placeholderTextColor={colors.muted}
+                    returnKeyType="next"
                     value={invoiceCompany}
                     onChangeText={setInvoiceCompany}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Mã số thuế"
+                    placeholderTextColor={colors.muted}
+                    keyboardType="numeric"
+                    returnKeyType="next"
                     value={invoiceTaxCode}
                     onChangeText={setInvoiceTaxCode}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Địa chỉ xuất hóa đơn"
+                    placeholderTextColor={colors.muted}
+                    returnKeyType="next"
                     value={invoiceAddress}
                     onChangeText={setInvoiceAddress}
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="Email nhận hóa đơn điện tử"
+                    placeholderTextColor={colors.muted}
                     keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoComplete="email"
+                    textContentType="emailAddress"
+                    returnKeyType="done"
                     value={invoiceEmail}
                     onChangeText={setInvoiceEmail}
                   />
@@ -526,25 +771,209 @@ export default function CheckoutScreen() {
                   <Text style={styles.quoteSubtotal}>{formatVND(activeQuote.totalVnd)}</Text>
                 </View>
 
-                {activeQuote.vendorGroups.map((vg) => (
-                  <View key={vg.id} style={styles.vendorGroup}>
-                    <View style={styles.vendorGroupHeader}>
-                      <Text style={styles.vendorName}>{vg.vendorDisplayName}</Text>
-                      <Text style={styles.vendorShip}>Phí VC: {formatVND(vg.shippingFeeVnd)}</Text>
-                    </View>
-                    {vg.items.map((item) => (
-                      <View key={item.id} style={styles.quoteItemRow}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.quoteItemName}>{item.productNameSnapshot}</Text>
-                          <Text style={styles.quoteItemMeta}>
-                            {item.quantity} × {formatVND(item.unitPriceVnd)}
+                {activeQuote.vendorGroups.map((vg) => {
+                  const optGroup = paymentOptions?.vendorGroups.find(
+                    (g) => g.vendorGroupId === vg.id
+                  );
+                  const currentSel = vendorSelectionsMap[vg.id];
+                  const selectedOpt = optGroup?.options.find(
+                    (o) => o.mode === currentSel?.mode
+                  );
+                  const groupPay = computeGroupPaySummary(
+                    vg.id,
+                    vg.merchandiseSubtotalVnd,
+                    vg.shippingFeeVnd
+                  );
+
+                  return (
+                    <View key={vg.id} style={styles.vendorGroup}>
+                      <View style={styles.vendorGroupHeader}>
+                        <Text style={styles.vendorName}>{vg.vendorDisplayName}</Text>
+                        <Text style={styles.vendorShip}>
+                          Phí VC: {formatVND(vg.shippingFeeVnd)}
+                        </Text>
+                      </View>
+                      {vg.items.map((item) => (
+                        <View key={item.id} style={styles.quoteItemRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.quoteItemName}>
+                              {item.productNameSnapshot}
+                            </Text>
+                            <Text style={styles.quoteItemMeta}>
+                              {item.quantity} × {formatVND(item.unitPriceVnd)}
+                            </Text>
+                          </View>
+                          <Text style={styles.quoteItemTotal}>
+                            {formatVND(item.lineSubtotalVnd)}
                           </Text>
                         </View>
-                        <Text style={styles.quoteItemTotal}>{formatVND(item.lineSubtotalVnd)}</Text>
-                      </View>
-                    ))}
-                  </View>
-                ))}
+                      ))}
+
+                      {optionsLoading ? (
+                        <View style={styles.optionsLoadingRow}>
+                          <ActivityIndicator size="small" color={colors.primary} />
+                          <Text style={styles.mutedHint}>
+                            Đang tải phương thức thanh toán & hạn mức...
+                          </Text>
+                        </View>
+                      ) : optionsError ? (
+                        <Text style={[styles.mutedHint, { color: colors.error }]}>
+                          {optionsError}
+                        </Text>
+                      ) : optGroup ? (
+                        <View style={styles.vendorPaymentBox}>
+                          <View style={styles.vendorCreditMeta}>
+                            <Text style={styles.vendorCreditLabel}>
+                              Phương thức thanh toán nhóm đơn
+                            </Text>
+                            <Text style={styles.vendorCreditAvail}>
+                              Hạn mức khả dụng:{" "}
+                              {formatVND(optGroup.availableCreditVnd)}
+                            </Text>
+                          </View>
+                          {optGroup.options.map((opt) => {
+                            const isSelected = currentSel?.mode === opt.mode;
+                            return (
+                              <Pressable
+                                key={opt.mode}
+                                disabled={!opt.eligible}
+                                onPress={() =>
+                                  setVendorSelectionsMap((prev) => ({
+                                    ...prev,
+                                    [vg.id]: {
+                                      mode: opt.mode,
+                                      upfrontBps: opt.defaultUpfrontBps,
+                                    },
+                                  }))
+                                }
+                                style={[
+                                  styles.debtModeCard,
+                                  isSelected && styles.debtModeCardActive,
+                                  !opt.eligible && styles.debtModeCardDisabled,
+                                ]}
+                              >
+                                <View style={styles.debtModeHeader}>
+                                  <MaterialIcons
+                                    name={
+                                      isSelected
+                                        ? "radio-button-checked"
+                                        : "radio-button-unchecked"
+                                    }
+                                    size={18}
+                                    color={
+                                      !opt.eligible
+                                        ? colors.muted
+                                        : isSelected
+                                          ? colors.primary
+                                          : colors.onSurfaceVariant
+                                    }
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.debtModeTitle,
+                                      !opt.eligible && { color: colors.muted },
+                                    ]}
+                                  >
+                                    {getPaymentModeLabel(opt.mode)}
+                                  </Text>
+                                  <Text style={styles.debtModeDue}>{opt.dueLabel}</Text>
+                                </View>
+                                {opt.eligible ? (
+                                  <Text style={styles.debtModeSub}>
+                                    Trả ngay: {formatVND(opt.payNowVnd)} · Công nợ:{" "}
+                                    {formatVND(opt.remainingGoodsVnd)}
+                                  </Text>
+                                ) : (
+                                  <Text style={styles.debtModeBlocked}>
+                                    {getCreditBlockedReasonText(
+                                      opt.blockedReasons[0] || "CREDIT_NOT_APPROVED"
+                                    )}
+                                  </Text>
+                                )}
+                              </Pressable>
+                            );
+                          })}
+
+                          {selectedOpt &&
+                          (selectedOpt.mode === "DEPOSIT_ON_RECEIPT" ||
+                            selectedOpt.mode === "PARTIAL_CREDIT") &&
+                          selectedOpt.maxUpfrontBps > selectedOpt.minUpfrontBps ? (
+                            <View style={styles.bpsAdjustRow}>
+                              <Text style={styles.bpsLabel}>
+                                Tỷ lệ trả trước:{" "}
+                                {Math.round(
+                                  (currentSel?.upfrontBps ??
+                                    selectedOpt.defaultUpfrontBps) / 100
+                                )}
+                                % (tối thiểu{" "}
+                                {Math.ceil(selectedOpt.minUpfrontBps / 100)}%)
+                              </Text>
+                              <View style={styles.bpsControls}>
+                                <Pressable
+                                  style={styles.bpsBtn}
+                                  onPress={() =>
+                                    setVendorSelectionsMap((prev) => {
+                                      const cur =
+                                        prev[vg.id]?.upfrontBps ??
+                                        selectedOpt.defaultUpfrontBps;
+                                      const next = Math.max(
+                                        selectedOpt.minUpfrontBps,
+                                        cur - 500
+                                      );
+                                      return {
+                                        ...prev,
+                                        [vg.id]: {
+                                          mode: selectedOpt.mode,
+                                          upfrontBps: next,
+                                        },
+                                      };
+                                    })
+                                  }
+                                >
+                                  <Text style={styles.bpsBtnText}>-5%</Text>
+                                </Pressable>
+                                <Pressable
+                                  style={styles.bpsBtn}
+                                  onPress={() =>
+                                    setVendorSelectionsMap((prev) => {
+                                      const cur =
+                                        prev[vg.id]?.upfrontBps ??
+                                        selectedOpt.defaultUpfrontBps;
+                                      const next = Math.min(
+                                        selectedOpt.maxUpfrontBps,
+                                        cur + 500
+                                      );
+                                      return {
+                                        ...prev,
+                                        [vg.id]: {
+                                          mode: selectedOpt.mode,
+                                          upfrontBps: next,
+                                        },
+                                      };
+                                    })
+                                  }
+                                >
+                                  <Text style={styles.bpsBtnText}>+5%</Text>
+                                </Pressable>
+                              </View>
+                            </View>
+                          ) : null}
+
+                          <View style={styles.groupPaySummary}>
+                            <Text style={styles.mutedHint}>
+                              Trả ngay nhóm này: {formatVND(groupPay.payNowVnd)}
+                            </Text>
+                            {groupPay.creditVnd > 0 ? (
+                              <Text style={styles.creditHighlight}>
+                                Công nợ: {formatVND(groupPay.creditVnd)}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })}
 
                 <View style={styles.divider} />
                 <View style={styles.summaryRow}>
@@ -555,11 +984,31 @@ export default function CheckoutScreen() {
                 </View>
                 <View style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>Phí vận chuyển</Text>
-                  <Text style={styles.summaryValue}>{formatVND(activeQuote.shippingFeeVnd)}</Text>
+                  <Text style={styles.summaryValue}>
+                    {formatVND(activeQuote.shippingFeeVnd)}
+                  </Text>
                 </View>
                 <View style={styles.summaryRow}>
-                  <Text style={styles.grandLabel}>Tổng thanh toán</Text>
-                  <Text style={styles.grandValue}>{formatVND(activeQuote.totalVnd)}</Text>
+                  <Text style={styles.summaryLabel}>Tổng giá trị đơn hàng</Text>
+                  <Text style={styles.summaryValue}>
+                    {formatVND(activeQuote.totalVnd)}
+                  </Text>
+                </View>
+                {totalCreditVnd > 0 ? (
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>
+                      Mua chịu / trả khi nhận hàng
+                    </Text>
+                    <Text style={[styles.summaryValue, { color: colors.secondary }]}>
+                      {formatVND(totalCreditVnd)}
+                    </Text>
+                  </View>
+                ) : null}
+                <View style={styles.summaryRow}>
+                  <Text style={styles.grandLabel}>Cần thanh toán ngay</Text>
+                  <Text style={styles.grandValue}>
+                    {formatVND(totalPayNowVnd)}
+                  </Text>
                 </View>
               </View>
             ) : null}
@@ -580,13 +1029,15 @@ export default function CheckoutScreen() {
               {submitting ? (
                 <ActivityIndicator size="small" color={colors.onPrimary} />
               ) : (
-                <Text style={styles.placeOrderText}>Thanh toán PayOS</Text>
+                <Text style={styles.placeOrderText}>
+                  {totalPayNowVnd <= 0 ? "Xác nhận đặt đơn" : "Thanh toán PayOS"}
+                </Text>
               )}
             </Pressable>
           </View>
         </>
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -602,8 +1053,14 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
   },
-  iconBtn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  iconBtn: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   topTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.onSurface },
+  stepperWrap: {
+    backgroundColor: colors.panel,
+    paddingHorizontal: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
   scroll: { padding: spacing.md, gap: 12, paddingBottom: 110 },
   sectionCard: {
     backgroundColor: colors.panel,
@@ -731,4 +1188,57 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   placeOrderText: { color: colors.onPrimary, fontWeight: fontWeight.bold, fontSize: fontSize.sm },
+  optionsLoadingRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 },
+  vendorPaymentBox: { marginTop: 6, gap: 6 },
+  vendorCreditMeta: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 4,
+  },
+  vendorCreditLabel: { fontSize: 11, fontWeight: fontWeight.bold, color: colors.onSurface },
+  vendorCreditAvail: { fontSize: 11, fontWeight: fontWeight.semibold, color: colors.primary },
+  debtModeCard: {
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: borderRadius.md,
+    padding: 10,
+    gap: 4,
+    backgroundColor: colors.surfaceContainerLowest,
+  },
+  debtModeCardActive: { borderColor: colors.primary, backgroundColor: colors.greenSoft },
+  debtModeCardDisabled: { opacity: 0.65, backgroundColor: colors.bg },
+  debtModeHeader: { flexDirection: "row", alignItems: "center", gap: 6 },
+  debtModeTitle: { flex: 1, fontSize: 12, fontWeight: fontWeight.bold, color: colors.onSurface },
+  debtModeDue: { fontSize: 10, fontWeight: fontWeight.semibold, color: colors.secondary },
+  debtModeSub: { fontSize: 11, color: colors.onSurfaceVariant, paddingLeft: 24 },
+  debtModeBlocked: { fontSize: 11, color: colors.error, paddingLeft: 24 },
+  bpsAdjustRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: colors.bg,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  bpsLabel: { fontSize: 11, fontWeight: fontWeight.semibold, color: colors.onSurface },
+  bpsControls: { flexDirection: "row", gap: 8 },
+  bpsBtn: {
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: borderRadius.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    backgroundColor: colors.panel,
+  },
+  bpsBtnText: { fontSize: 11, fontWeight: fontWeight.bold, color: colors.primary },
+  groupPaySummary: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingTop: 2,
+  },
+  creditHighlight: { fontSize: 11, fontWeight: fontWeight.bold, color: colors.secondary },
 });

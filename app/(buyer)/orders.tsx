@@ -1,32 +1,51 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
+  FlatList,
   Pressable,
   TextInput,
   ActivityIndicator,
   RefreshControl,
   Alert,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialIcons } from "@expo/vector-icons";
-import { colors, fontSize, fontWeight, spacing, borderRadius, shadows } from "@/theme";
-import { KaggriBrand } from "@/components/Header";
+import {
+  colors,
+  fontSize,
+  fontWeight,
+  spacing,
+  borderRadius,
+  serifFont,
+  tabularNums,
+} from "@/theme";
 import { EmptyState } from "@/components/EmptyState";
 import { useAuthStore } from "@/stores/auth-store";
+import { useCartStore } from "@/stores/cart-store";
 import { orderService, formatSaleUnit } from "@/services";
 import type { KaggriParentOrder } from "@/services/api";
-import { formatVND, formatDateTime, getParentOrderStatusText } from "@/utils";
+import {
+  formatVND,
+  formatDateTime,
+  getParentOrderStatusText,
+  matchesBuyerOrderTab,
+  countBuyerOrdersByTab,
+  type BuyerOrderTabKey,
+} from "@/utils";
 
-const TABS = [
+type OrderTabKey = BuyerOrderTabKey;
+
+const TABS: Array<{ key: OrderTabKey; label: string }> = [
   { key: "ALL", label: "Tất cả" },
   { key: "AWAITING_PAYMENT", label: "Chờ thanh toán" },
   { key: "PENDING_SUPPLIER_CONFIRMATION", label: "Chờ NCC duyệt" },
-  { key: "PAID", label: "Đã thanh toán" },
-  { key: "COMPLETED", label: "Hoàn thành" },
+  { key: "PREPARING", label: "Đang chuẩn bị" },
+  { key: "SHIPPING", label: "Đang giao" },
+  { key: "COMPLETED", label: "Hoàn tất" },
   { key: "CANCELLED", label: "Đã hủy" },
 ];
 
@@ -37,68 +56,193 @@ const CANCELLABLE_STATUSES = new Set([
   "CONFIRMED",
 ]);
 
+function getBadgeTone(order: KaggriParentOrder): {
+  bg: string;
+  text: string;
+  label: string;
+} {
+  const vendorStatuses = order.vendorOrders.map((vo) => vo.status);
+  if (
+    order.status === "CANCELLED" ||
+    order.status === "REJECTED" ||
+    order.status === "EXPIRED"
+  ) {
+    return {
+      bg: colors.badgeRedBg,
+      text: colors.danger,
+      label: getParentOrderStatusText(order.status),
+    };
+  }
+  if (
+    order.status === "AWAITING_PAYMENT" ||
+    order.status === "PAYMENT_PROCESSING" ||
+    order.status === "PENDING_SUPPLIER_CONFIRMATION" ||
+    order.status === "PARTIALLY_CONFIRMED"
+  ) {
+    return {
+      bg: colors.badgeAmberBg,
+      text: colors.badgeAmberText,
+      label: getParentOrderStatusText(order.status),
+    };
+  }
+  if (vendorStatuses.includes("SHIPPED")) {
+    return {
+      bg: "#e6f0fa",
+      text: "#1d5fa7",
+      label: "Đang giao hàng",
+    };
+  }
+  if (vendorStatuses.includes("PREPARING") || vendorStatuses.includes("READY_TO_SHIP")) {
+    return {
+      bg: "#e6f0fa",
+      text: "#1d5fa7",
+      label: vendorStatuses.includes("READY_TO_SHIP")
+        ? "Sẵn sàng giao"
+        : "Đang chuẩn bị",
+    };
+  }
+  if (
+    order.status === "COMPLETED" ||
+    (vendorStatuses.length > 0 &&
+      vendorStatuses.every((s) => s === "DELIVERED" || s === "COMPLETED"))
+  ) {
+    return {
+      bg: colors.badgeGreenBg,
+      text: colors.badgeGreenText,
+      label: "Hoàn tất",
+    };
+  }
+  return {
+    bg: colors.badgeGreenBg,
+    text: colors.badgeGreenText,
+    label: getParentOrderStatusText(order.status),
+  };
+}
+
+function getContextNotice(order: KaggriParentOrder): {
+  icon: React.ComponentProps<typeof MaterialIcons>["name"];
+  text: string;
+  color: string;
+  bg: string;
+} | null {
+  const vendorStatuses = order.vendorOrders.map((vo) => vo.status);
+  if (order.status === "AWAITING_PAYMENT") {
+    return {
+      icon: "schedule",
+      text: "Vui lòng hoàn tất thanh toán để giữ đơn và báo giá",
+      color: colors.badgeAmberText,
+      bg: colors.badgeAmberBg,
+    };
+  }
+  if (order.status === "PENDING_SUPPLIER_CONFIRMATION") {
+    return {
+      icon: "hourglass-top",
+      text: "Đơn đặt trước đang chờ HTX xác nhận sản lượng & lịch giao",
+      color: colors.badgeAmberText,
+      bg: colors.badgeAmberBg,
+    };
+  }
+  if (vendorStatuses.includes("SHIPPED")) {
+    return {
+      icon: "local-shipping",
+      text: "Đơn hàng đang trên đường vận chuyển đến kho của bạn",
+      color: "#1d5fa7",
+      bg: "#eef5fc",
+    };
+  }
+  return null;
+}
+
+function getProductEmoji(name: string): string {
+  const n = name.toLowerCase();
+  if (n.includes("cà chua")) return "🍅";
+  if (n.includes("cải") || n.includes("xà lách") || n.includes("rau")) return "🥬";
+  if (n.includes("cà rốt") || n.includes("khoai")) return "🥕";
+  if (n.includes("xoài") || n.includes("cam") || n.includes("sầu riêng")) return "🥭";
+  if (n.includes("gạo") || n.includes("lúa")) return "🌾";
+  if (n.includes("cà phê") || n.includes("tiêu")) return "🫘";
+  return "🌿";
+}
+
 export default function BuyerOrdersScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ tab?: string }>();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const cartCount = useCartStore((s) => s.totalQty());
 
-  const [tab, setTab] = useState("ALL");
+  const [tab, setTab] = useState<OrderTabKey>("ALL");
+  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [orders, setOrders] = useState<KaggriParentOrder[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadOrders = useCallback(async (isRefresh = false) => {
-    if (!isAuthenticated) return;
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
-    setError(null);
-    try {
-      const res = await orderService.listBuyerOrders({ page: 1, limit: 50 });
-      setOrders(res.items || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tải danh sách đơn hàng.");
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [isAuthenticated]);
-
   useEffect(() => {
-    loadOrders();
-  }, [loadOrders]);
+    if (params.tab && TABS.some((t) => t.key === params.tab)) {
+      setTab(params.tab as OrderTabKey);
+    }
+  }, [params.tab]);
+
+  const loadOrders = useCallback(
+    async (isRefresh = false) => {
+      if (!isAuthenticated) return;
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+      setError(null);
+      try {
+        const res = await orderService.listBuyerOrders({ page: 1, limit: 50 });
+        setOrders(res.items || []);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Không thể tải danh sách đơn hàng."
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [isAuthenticated]
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      loadOrders();
+    }, [loadOrders])
+  );
+
+  const tabCounts = useMemo(() => countBuyerOrdersByTab(orders), [orders]);
 
   const handleCancelOrder = (order: KaggriParentOrder) => {
-    Alert.alert(
-      "Hủy đơn hàng",
-      `Bạn có chắc muốn hủy đơn #${order.orderNumber}?`,
-      [
-        { text: "Không", style: "cancel" },
-        {
-          text: "Xác nhận hủy",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await orderService.cancelBuyerOrder(order.id, "Người mua hủy trên ứng dụng");
-              await loadOrders();
-            } catch (err) {
-              Alert.alert(
-                "Không thể hủy đơn",
-                err instanceof Error ? err.message : "Vui lòng thử lại."
-              );
-            }
-          },
+    Alert.alert("Hủy đơn hàng", `Bạn có chắc muốn hủy đơn #${order.orderNumber}?`, [
+      { text: "Không", style: "cancel" },
+      {
+        text: "Xác nhận hủy",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await orderService.cancelBuyerOrder(
+              order.id,
+              "Người mua hủy trên ứng dụng"
+            );
+            await loadOrders();
+          } catch (err) {
+            Alert.alert(
+              "Không thể hủy đơn",
+              err instanceof Error ? err.message : "Vui lòng thử lại."
+            );
+          }
         },
-      ]
-    );
+      },
+    ]);
   };
 
   if (!isAuthenticated) {
     return (
       <View style={[styles.container, { paddingTop: insets.top }]}>
         <View style={styles.header}>
-          <KaggriBrand compact />
+          <Text style={styles.headerTitle}>Đơn mua của tôi</Text>
         </View>
         <View style={styles.guestWrap}>
           <EmptyState
@@ -118,10 +262,7 @@ export default function BuyerOrdersScreen() {
   }
 
   const filtered = orders.filter((o) => {
-    const matchTab =
-      tab === "ALL" ||
-      o.status === tab ||
-      (tab === "CANCELLED" && (o.status === "CANCELLED" || o.status === "REJECTED" || o.status === "EXPIRED"));
+    const matchTab = matchesBuyerOrderTab(o, tab);
     const q = searchQuery.trim().toLowerCase();
     const matchSearch =
       !q ||
@@ -136,44 +277,111 @@ export default function BuyerOrdersScreen() {
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
+      {/* Compact E-commerce App Bar */}
       <View style={styles.header}>
-        <KaggriBrand compact />
-        <Pressable style={styles.cartBtn} onPress={() => router.push("/buyer/cart")}>
-          <MaterialIcons name="shopping-cart" size={20} color={colors.primary} />
-        </Pressable>
-      </View>
-
-      {/* Search */}
-      <View style={styles.searchWrap}>
-        <MaterialIcons name="search" size={18} color={colors.muted} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Tìm theo mã đơn, HTX hoặc nông sản..."
-          placeholderTextColor={colors.muted}
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-        />
-      </View>
-
-      {/* Tabs */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.tabScroll}
-        contentContainerStyle={styles.tabContent}
-      >
-        {TABS.map((t) => (
+        <Text style={styles.headerTitle} accessibilityRole="header">
+          Đơn mua của tôi
+        </Text>
+        <View style={styles.headerActions}>
           <Pressable
-            key={t.key}
-            style={[styles.tabPill, tab === t.key && styles.tabPillActive]}
-            onPress={() => setTab(t.key)}
+            style={styles.headerIconBtn}
+            onPress={() => setSearchOpen((prev) => !prev)}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Tìm kiếm đơn hàng"
           >
-            <Text style={[styles.tabText, tab === t.key && styles.tabTextActive]}>
-              {t.label}
-            </Text>
+            <MaterialIcons
+              name={searchOpen ? "close" : "search"}
+              size={21}
+              color={colors.dark}
+            />
           </Pressable>
-        ))}
-      </ScrollView>
+          <Pressable
+            style={styles.headerIconBtn}
+            onPress={() => router.push("/buyer/cart")}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel="Giỏ hàng"
+          >
+            <MaterialIcons name="shopping-bag" size={20} color={colors.dark} />
+            {cartCount > 0 && (
+              <View style={styles.cartBadge}>
+                <Text style={styles.cartBadgeText}>{cartCount}</Text>
+              </View>
+            )}
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Collapsible Search Bar */}
+      {searchOpen && (
+        <View style={styles.searchWrap}>
+          <MaterialIcons name="search" size={18} color={colors.muted} />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Tìm theo mã đơn, HTX hoặc nông sản..."
+            placeholderTextColor={colors.muted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            returnKeyType="search"
+            autoFocus
+          />
+          {searchQuery.length > 0 && (
+            <Pressable onPress={() => setSearchQuery("")} hitSlop={6}>
+              <MaterialIcons name="close" size={16} color={colors.muted} />
+            </Pressable>
+          )}
+        </View>
+      )}
+
+      {/* Shopee-style Underline Tabs */}
+      <View style={styles.tabBarWrap}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabContent}
+        >
+          {TABS.map((t) => {
+            const active = tab === t.key;
+            const count = tabCounts[t.key] ?? 0;
+            const badgeText = count > 99 ? "99+" : String(count);
+            return (
+              <Pressable
+                key={t.key}
+                style={[styles.tabItem, active && styles.tabItemActive]}
+                onPress={() => setTab(t.key)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+              >
+                <View style={styles.tabLabelRow}>
+                  <Text style={[styles.tabText, active && styles.tabTextActive]}>
+                    {t.label}
+                  </Text>
+                  {count > 0 && (
+                    <View
+                      style={[
+                        styles.tabBadge,
+                        active && styles.tabBadgeActive,
+                        t.key === "AWAITING_PAYMENT" && !active && styles.tabBadgeUrgent,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.tabBadgeText,
+                          active && styles.tabBadgeTextActive,
+                          t.key === "AWAITING_PAYMENT" && !active && { color: colors.white },
+                        ]}
+                      >
+                        {badgeText}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
 
       {loading && orders.length === 0 ? (
         <View style={styles.centerBox}>
@@ -187,206 +395,555 @@ export default function BuyerOrdersScreen() {
           </Pressable>
         </View>
       ) : (
-        <ScrollView
+        <FlatList
+          data={filtered}
+          keyExtractor={(item) => item.id}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: insets.bottom + 90 },
+          ]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => loadOrders(true)}
               tintColor={colors.primary}
+              colors={[colors.primary]}
             />
           }
-        >
-          {filtered.length === 0 ? (
+          ListEmptyComponent={
             <EmptyState
               emoji="📦"
-              title="Chưa có đơn hàng"
-              description="Các đơn hàng bạn đặt sẽ hiển thị tại đây."
+              title="Chưa có đơn hàng nào"
+              description={
+                tab === "ALL"
+                  ? "Các đơn hàng bạn đặt trên Kaggri sẽ hiển thị tại đây."
+                  : "Không có đơn hàng nào ở trạng thái này."
+              }
+              actionLabel={tab !== "ALL" ? "Xem tất cả đơn" : undefined}
+              onAction={tab !== "ALL" ? () => setTab("ALL") : undefined}
             />
-          ) : (
-            filtered.map((order) => {
-              const firstVendor = order.vendorOrders[0];
-              const firstItem = firstVendor?.items[0];
-              const itemCount = order.vendorOrders.reduce((s, vo) => s + vo.items.length, 0);
-              const canPay = order.status === "AWAITING_PAYMENT";
-              const canCancel = CANCELLABLE_STATUSES.has(order.status);
+          }
+          renderItem={({ item: order }) => {
+            const firstVendor = order.vendorOrders[0];
+            const firstItem = firstVendor?.items[0];
+            const itemCount = order.vendorOrders.reduce(
+              (s, vo) => s + vo.items.length,
+              0
+            );
+            const badge = getBadgeTone(order);
+            const notice = getContextNotice(order);
+            const canPay = order.status === "AWAITING_PAYMENT";
+            const canCancel = CANCELLABLE_STATUSES.has(order.status);
+            const isCompleted =
+              order.status === "COMPLETED" ||
+              (order.vendorOrders.length > 0 &&
+                order.vendorOrders.every(
+                  (vo) => vo.status === "DELIVERED" || vo.status === "COMPLETED"
+                ));
 
-              return (
-                <Pressable
-                  key={order.id}
-                  style={styles.orderCard}
-                  onPress={() => router.push(`/buyer/order/${order.id}`)}
-                >
-                  <View style={styles.orderTop}>
-                    <View>
-                      <Text style={styles.orderCode}>#{order.orderNumber}</Text>
-                      <Text style={styles.orderDate}>{formatDateTime(order.createdAt)}</Text>
-                    </View>
-                    <View style={styles.statusBadge}>
-                      <Text style={styles.statusBadgeText}>
-                        {getParentOrderStatusText(order.status)}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.orderBody}>
-                    <Text style={styles.vendorTitle}>
-                      {firstVendor?.vendorDisplayName || "Nhà cung cấp"}
+            return (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.orderCard,
+                  pressed && { opacity: 0.96 },
+                ]}
+                onPress={() => router.push(`/buyer/order/${order.id}`)}
+                accessibilityRole="button"
+              >
+                {/* Shop Header + Order Status */}
+                <View style={styles.cardTopRow}>
+                  <View style={styles.vendorRow}>
+                    <MaterialIcons name="storefront" size={16} color={colors.dark} />
+                    <Text style={styles.vendorTitle} numberOfLines={1}>
+                      {firstVendor?.vendorDisplayName || "Nhà cung cấp Kaggri"}
                       {order.vendorOrders.length > 1
-                        ? ` (+${order.vendorOrders.length - 1} HTX khác)`
+                        ? ` (+${order.vendorOrders.length - 1})`
                         : ""}
                     </Text>
-                    {firstItem ? (
-                      <Text style={styles.itemSummary} numberOfLines={2}>
-                        {firstItem.productNameSnapshot} • {firstItem.quantity}{" "}
-                        {formatSaleUnit(firstItem.saleUnitSnapshot)}
-                        {itemCount > 1 ? ` và ${itemCount - 1} sản phẩm khác` : ""}
-                      </Text>
-                    ) : null}
                   </View>
+                  <View style={[styles.statusBadge, { backgroundColor: badge.bg }]}>
+                    <Text style={[styles.statusBadgeText, { color: badge.text }]}>
+                      {badge.label}
+                    </Text>
+                  </View>
+                </View>
 
-                  <View style={styles.orderFooter}>
-                    <View>
-                      <Text style={styles.totalLabel}>Tổng thanh toán</Text>
-                      <Text style={styles.totalAmount}>{formatVND(order.totalVnd)}</Text>
+                <View style={styles.orderMetaRow}>
+                  <View
+                    style={[
+                      styles.typeTag,
+                      order.checkoutType === "PREORDER" && styles.typeTagPreorder,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.typeTagText,
+                        order.checkoutType === "PREORDER" &&
+                          styles.typeTagTextPreorder,
+                      ]}
+                    >
+                      {order.checkoutType === "PREORDER" ? "Đặt trước" : "Giao ngay"}
+                    </Text>
+                  </View>
+                  <Text style={styles.orderCode}>
+                    #{order.orderNumber} · {formatDateTime(order.createdAt)}
+                  </Text>
+                </View>
+
+                {/* Product Item Preview */}
+                {firstItem ? (
+                  <View style={styles.productBox}>
+                    <View style={styles.productThumb}>
+                      <Text style={{ fontSize: 22 }}>
+                        {getProductEmoji(firstItem.productNameSnapshot)}
+                      </Text>
                     </View>
-                    <View style={styles.footerActions}>
-                      {canCancel ? (
-                        <Pressable
-                          style={styles.outlineActionBtn}
-                          onPress={() => handleCancelOrder(order)}
-                        >
-                          <Text style={styles.outlineActionText}>Hủy đơn</Text>
-                        </Pressable>
-                      ) : null}
-                      {canPay ? (
-                        <Pressable
-                          style={styles.primaryActionBtn}
-                          onPress={() => router.push(`/buyer/payment?orderId=${order.id}`)}
-                        >
-                          <Text style={styles.primaryActionText}>Thanh toán</Text>
-                        </Pressable>
-                      ) : (
-                        <Pressable
-                          style={styles.outlineActionBtn}
-                          onPress={() => router.push(`/buyer/order/${order.id}`)}
-                        >
-                          <Text style={styles.outlineActionText}>Chi tiết</Text>
-                        </Pressable>
+                    <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                      <Text style={styles.productName} numberOfLines={2}>
+                        {firstItem.productNameSnapshot}
+                      </Text>
+                      <View style={styles.productQtyPrice}>
+                        <Text style={styles.productQty}>
+                          SL: {firstItem.quantity}{" "}
+                          {formatSaleUnit(firstItem.saleUnitSnapshot)}
+                        </Text>
+                        <Text style={styles.productUnitPrice}>
+                          {formatVND(firstItem.unitPriceVnd)}/
+                          {formatSaleUnit(firstItem.saleUnitSnapshot)}
+                        </Text>
+                      </View>
+                      {itemCount > 1 && (
+                        <Text style={styles.moreItemsText}>
+                          + Xem thêm {itemCount - 1} mặt hàng khác
+                        </Text>
                       )}
                     </View>
                   </View>
-                </Pressable>
-              );
-            })
-          )}
-        </ScrollView>
+                ) : null}
+
+                {/* Contextual Reminder */}
+                {notice && (
+                  <View
+                    style={[styles.contextStrip, { backgroundColor: notice.bg }]}
+                  >
+                    <MaterialIcons
+                      name={notice.icon}
+                      size={14}
+                      color={notice.color}
+                    />
+                    <Text style={[styles.contextText, { color: notice.color }]}>
+                      {notice.text}
+                    </Text>
+                  </View>
+                )}
+
+                {/* Total & Contextual Actions */}
+                <View style={styles.cardFooter}>
+                  <View style={styles.totalRow}>
+                    <Text style={styles.totalLabel}>
+                      Tổng ({itemCount} mặt hàng):
+                    </Text>
+                    <Text style={styles.totalAmount}>
+                      {formatVND(order.totalVnd)}
+                    </Text>
+                  </View>
+
+                  <View style={styles.footerActions}>
+                    {canCancel ? (
+                      <Pressable
+                        style={styles.outlineActionBtn}
+                        onPress={() => handleCancelOrder(order)}
+                      >
+                        <Text style={styles.outlineActionText}>Hủy đơn</Text>
+                      </Pressable>
+                    ) : isCompleted ? (
+                      <Pressable
+                        style={styles.outlineActionBtn}
+                        onPress={() =>
+                          router.push(`/buyer/dispute?orderId=${order.orderNumber}` as any)
+                        }
+                      >
+                        <Text style={styles.outlineActionText}>Khiếu nại</Text>
+                      </Pressable>
+                    ) : null}
+
+                    {canPay ? (
+                      <Pressable
+                        style={styles.primaryActionBtn}
+                        onPress={() =>
+                          router.push(`/buyer/payment?orderId=${order.id}`)
+                        }
+                      >
+                        <Text style={styles.primaryActionText}>Thanh toán ngay</Text>
+                      </Pressable>
+                    ) : (
+                      <Pressable
+                        style={styles.outlinePrimaryBtn}
+                        onPress={() => router.push(`/buyer/order/${order.id}`)}
+                      >
+                        <Text style={styles.outlinePrimaryText}>Xem chi tiết</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                </View>
+              </Pressable>
+            );
+          }}
+        />
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.surfaceContainerLow },
+  container: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
+    paddingHorizontal: spacing.gutter,
+    paddingVertical: 11,
     backgroundColor: colors.panel,
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
   },
-  cartBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.greenSoft,
+  headerTitle: {
+    fontFamily: serifFont,
+    fontSize: 20,
+    color: colors.dark,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  headerIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.bg,
     alignItems: "center",
     justifyContent: "center",
   },
-  guestWrap: { flex: 1, justifyContent: "center", alignItems: "center", padding: spacing.lg, gap: 16 },
+  cartBadge: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: colors.green,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 3,
+  },
+  cartBadgeText: {
+    color: colors.white,
+    fontSize: 10,
+    fontWeight: fontWeight.bold,
+  },
+  guestWrap: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: spacing.lg,
+    gap: 16,
+  },
   loginBtn: {
+    minHeight: 44,
     backgroundColor: colors.primary,
     paddingHorizontal: 24,
     paddingVertical: 12,
-    borderRadius: borderRadius.lg,
+    borderRadius: borderRadius.md,
+    justifyContent: "center",
   },
-  loginBtnText: { color: colors.onPrimary, fontWeight: fontWeight.bold, fontSize: fontSize.sm },
+  loginBtnText: {
+    color: colors.onPrimary,
+    fontWeight: fontWeight.bold,
+    fontSize: fontSize["label-lg"],
+  },
   searchWrap: {
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: colors.panel,
-    marginHorizontal: spacing.md,
-    marginTop: 10,
-    paddingHorizontal: 12,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.line,
+    paddingHorizontal: spacing.gutter,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
     gap: 8,
   },
-  searchInput: { flex: 1, paddingVertical: 10, fontSize: fontSize.sm, color: colors.onSurface },
-  tabScroll: { maxHeight: 48, marginTop: 8 },
-  tabContent: { paddingHorizontal: spacing.md, gap: 8, alignItems: "center" },
-  tabPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: colors.panel,
+  searchInput: {
+    flex: 1,
+    minHeight: 40,
+    backgroundColor: colors.bg,
+    borderRadius: borderRadius.md,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.inputBorder,
+    paddingHorizontal: 12,
+    fontSize: fontSize["body-md"],
+    color: colors.onSurface,
   },
-  tabPillActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  tabText: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: colors.onSurfaceVariant },
-  tabTextActive: { color: colors.onPrimary },
-  centerBox: { flex: 1, justifyContent: "center", alignItems: "center", padding: spacing.lg, gap: 12 },
-  errorText: { fontSize: fontSize.sm, color: colors.error, textAlign: "center" },
-  listContent: { padding: spacing.md, gap: 12, paddingBottom: 30 },
+  tabBarWrap: {
+    backgroundColor: colors.panel,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  tabContent: {
+    paddingHorizontal: spacing.gutter,
+    gap: 18,
+  },
+  tabItem: {
+    paddingVertical: 12,
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
+  },
+  tabItemActive: {
+    borderBottomColor: colors.green,
+  },
+  tabText: {
+    fontSize: fontSize["label-md"],
+    fontWeight: fontWeight.semibold,
+    color: colors.muted,
+  },
+  tabTextActive: {
+    color: colors.green,
+    fontWeight: fontWeight.extrabold,
+  },
+  tabLabelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  tabBadge: {
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: colors.surfaceContainer,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 5,
+  },
+  tabBadgeActive: {
+    backgroundColor: colors.green,
+  },
+  tabBadgeUrgent: {
+    backgroundColor: colors.danger,
+  },
+  tabBadgeText: {
+    fontSize: 10,
+    fontWeight: fontWeight.bold,
+    color: colors.textSecondary,
+  },
+  tabBadgeTextActive: {
+    color: colors.white,
+  },
+  centerBox: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: spacing.lg,
+    gap: 12,
+  },
+  errorText: {
+    fontSize: fontSize["body-sm"],
+    color: colors.error,
+    textAlign: "center",
+  },
+  listContent: {
+    padding: spacing.gutter,
+    gap: 12,
+  },
   orderCard: {
     backgroundColor: colors.panel,
     borderRadius: borderRadius.lg,
-    padding: spacing.md,
-    gap: 10,
-    ...shadows.sm,
-  },
-  orderTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 8 },
-  orderCode: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.onSurface },
-  orderDate: { fontSize: 11, color: colors.onSurfaceVariant, marginTop: 2 },
-  statusBadge: {
-    backgroundColor: colors.greenSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  statusBadgeText: { fontSize: 11, fontWeight: fontWeight.bold, color: colors.primary },
-  orderBody: {
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: colors.line,
-    paddingVertical: 8,
-    gap: 4,
-  },
-  vendorTitle: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, color: colors.onSurface },
-  itemSummary: { fontSize: fontSize.xs, color: colors.onSurfaceVariant },
-  orderFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  totalLabel: { fontSize: 11, color: colors.onSurfaceVariant },
-  totalAmount: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.primary },
-  footerActions: { flexDirection: "row", gap: 8 },
-  primaryActionBtn: {
-    backgroundColor: colors.primary,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: borderRadius.md,
-  },
-  primaryActionText: { color: colors.onPrimary, fontSize: fontSize.xs, fontWeight: fontWeight.bold },
-  outlineActionBtn: {
     borderWidth: 1,
     borderColor: colors.line,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: borderRadius.md,
+    padding: 14,
+    gap: 10,
   },
-  outlineActionText: { color: colors.onSurface, fontSize: fontSize.xs, fontWeight: fontWeight.semibold },
+  cardTopRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+  },
+  vendorRow: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minWidth: 0,
+  },
+  vendorTitle: {
+    flex: 1,
+    fontSize: fontSize["title-sm"],
+    fontWeight: fontWeight.extrabold,
+    color: colors.dark,
+  },
+  statusBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: borderRadius.full,
+  },
+  statusBadgeText: {
+    fontSize: fontSize["label-sm"],
+    fontWeight: fontWeight.bold,
+  },
+  orderMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  typeTag: {
+    backgroundColor: colors.greenSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: borderRadius.xs,
+  },
+  typeTagPreorder: {
+    backgroundColor: colors.badgeAmberBg,
+  },
+  typeTagText: {
+    fontSize: fontSize["label-sm"],
+    fontWeight: fontWeight.bold,
+    color: colors.green,
+  },
+  typeTagTextPreorder: {
+    color: colors.badgeAmberText,
+  },
+  orderCode: {
+    flex: 1,
+    fontSize: fontSize["label-sm"],
+    color: colors.muted,
+  },
+  productBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: colors.bg,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.borderLight,
+    padding: 10,
+  },
+  productThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.cream,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  productName: {
+    fontSize: fontSize["body-sm"],
+    fontWeight: fontWeight.bold,
+    color: colors.dark,
+    lineHeight: 18,
+  },
+  productQtyPrice: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  productQty: {
+    fontSize: fontSize["label-sm"],
+    color: colors.muted,
+  },
+  productUnitPrice: {
+    fontSize: fontSize["label-md"],
+    fontWeight: fontWeight.semibold,
+    color: colors.text,
+    ...tabularNums,
+  },
+  moreItemsText: {
+    fontSize: fontSize["label-sm"],
+    color: colors.green,
+    fontWeight: fontWeight.semibold,
+  },
+  contextStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: borderRadius.sm,
+  },
+  contextText: {
+    flex: 1,
+    fontSize: fontSize["label-sm"],
+    fontWeight: fontWeight.semibold,
+  },
+  cardFooter: {
+    borderTopWidth: 1,
+    borderTopColor: colors.borderLight,
+    paddingTop: 10,
+    gap: 10,
+  },
+  totalRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "baseline",
+  },
+  totalLabel: {
+    fontSize: fontSize["body-sm"],
+    color: colors.muted,
+  },
+  totalAmount: {
+    fontSize: 16,
+    fontWeight: fontWeight.extrabold,
+    color: colors.green,
+    ...tabularNums,
+  },
+  footerActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 8,
+  },
+  primaryActionBtn: {
+    minHeight: 38,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 16,
+    borderRadius: borderRadius.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  primaryActionText: {
+    color: colors.onPrimary,
+    fontSize: fontSize["label-md"],
+    fontWeight: fontWeight.bold,
+  },
+  outlinePrimaryBtn: {
+    minHeight: 38,
+    borderWidth: 1,
+    borderColor: colors.green,
+    backgroundColor: colors.greenSoft,
+    paddingHorizontal: 14,
+    borderRadius: borderRadius.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  outlinePrimaryText: {
+    color: colors.green,
+    fontSize: fontSize["label-md"],
+    fontWeight: fontWeight.bold,
+  },
+  outlineActionBtn: {
+    minHeight: 38,
+    borderWidth: 1,
+    borderColor: colors.inputBorder,
+    paddingHorizontal: 14,
+    borderRadius: borderRadius.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  outlineActionText: {
+    color: colors.onSurface,
+    fontSize: fontSize["label-md"],
+    fontWeight: fontWeight.semibold,
+  },
 });

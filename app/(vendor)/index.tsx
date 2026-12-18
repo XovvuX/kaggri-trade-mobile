@@ -1,18 +1,31 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   Pressable,
+  RefreshControl,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialIcons } from "@expo/vector-icons";
-import { colors, fontSize, fontWeight, spacing, borderRadius, serifFont } from "@/theme";
+import {
+  colors,
+  fontSize,
+  fontWeight,
+  spacing,
+  borderRadius,
+  serifFont,
+  tabularNums,
+} from "@/theme";
 import { KaggriBrand } from "@/components/Header";
 import { StatusBadge } from "@/components/StatusBadge";
-import { onboardingService, vendorProductService } from "@/services";
+import {
+  onboardingService,
+  vendorOrderService,
+  vendorProductService,
+} from "@/services";
 import type { KaggriEligibility, KaggriProgress } from "@/services/api";
 
 export default function VendorDashboardScreen() {
@@ -20,24 +33,45 @@ export default function VendorDashboardScreen() {
   const insets = useSafeAreaInsets();
   const [eligibility, setEligibility] = useState<KaggriEligibility | null>(null);
   const [progress, setProgress] = useState<KaggriProgress | null>(null);
-  const [totalProducts, setTotalProducts] = useState<number>(12);
+  const [totalProducts, setTotalProducts] = useState<number>(0);
+  const [totalOrders, setTotalOrders] = useState<number>(0);
+  const [pendingOrders, setPendingOrders] = useState<number>(0);
+  const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
-    let mounted = true;
-    Promise.all([
+  const loadDashboard = useCallback(async () => {
+    const [elig, prog, prodPage, orderRes] = await Promise.all([
       onboardingService.getSellingEligibility().catch(() => null),
       onboardingService.getProgress().catch(() => null),
       vendorProductService.list({ page: 1, limit: 1 }).catch(() => null),
-    ]).then(([elig, prog, prodPage]) => {
-      if (!mounted) return;
-      if (elig) setEligibility(elig);
-      if (prog) setProgress(prog);
-      if (prodPage) setTotalProducts(prodPage.pagination.total);
-    });
-    return () => {
-      mounted = false;
-    };
+      vendorOrderService.list({ page: 1, limit: 20 }).catch(() => null),
+    ]);
+    if (elig) setEligibility(elig);
+    if (prog) setProgress(prog);
+    if (prodPage) setTotalProducts(prodPage.pagination.total);
+    if (orderRes?.items) {
+      setTotalOrders(orderRes.total ?? orderRes.items.length);
+      const pending = orderRes.items.filter(
+        (o) =>
+          o.status === "PENDING_SUPPLIER_CONFIRMATION" ||
+          o.status === "AWAITING_VENDOR_CONFIRMATION" ||
+          o.status === "PAID"
+      ).length;
+      setPendingOrders(pending);
+    }
   }, []);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await loadDashboard();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [loadDashboard]);
 
   const isEligible = eligibility ? eligibility.eligible : true;
   const appStatus = progress?.application?.status || "APPROVED";
@@ -74,17 +108,52 @@ export default function VendorDashboardScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 90 }]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={colors.green}
+            colors={[colors.green]}
+          />
+        }
       >
-        {/* Page Title matching VendorOverview in Kaggri-Trade */}
+        {/* Page Title */}
         <View style={styles.titleBlock}>
           <Text style={styles.eyebrow}>KHÔNG GIAN NHÀ CUNG CẤP</Text>
-          <Text style={styles.h1}>Cùng vun trồng cơ hội mới</Text>
+          <Text style={styles.h1}>{vendorDisplayName}</Text>
           <Text style={styles.subtitle}>
-            Hoàn thiện hồ sơ, xác nhận thỏa thuận hợp tác và đưa nông sản của bạn đến khách hàng trên Kaggri.
+            Theo dõi đơn hàng, sản lượng tồn kho và hiệu suất bán hàng trên Kaggri.
           </Text>
         </View>
 
-        {/* Eligibility Banner matching .eligibility-banner in Kaggri-Trade */}
+        {/* Hero KPI Grid (Glanceable Dashboard Pattern) */}
+        <View style={styles.kpiGrid}>
+          <Pressable
+            onPress={() => router.push("/(vendor)/orders")}
+            style={styles.kpiCard}
+            accessibilityRole="button"
+            accessibilityLabel={`Đơn cần xử lý: ${pendingOrders} đơn`}
+          >
+            <Text style={styles.kpiLabel}>Đơn cần xử lý</Text>
+            <Text style={[styles.kpiValue, pendingOrders > 0 && { color: colors.amber }]}>
+              {pendingOrders}
+            </Text>
+            <Text style={styles.kpiSub}>Tổng {totalOrders} đơn B2B</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => router.push("/(vendor)/products")}
+            style={styles.kpiCard}
+            accessibilityRole="button"
+            accessibilityLabel={`Sản phẩm đang niêm yết: ${totalProducts}`}
+          >
+            <Text style={styles.kpiLabel}>Sản phẩm niêm yết</Text>
+            <Text style={styles.kpiValue}>{totalProducts}</Text>
+            <Text style={styles.kpiSub}>Quản lý danh mục →</Text>
+          </Pressable>
+        </View>
+
+        {/* Eligibility Banner */}
         <View style={styles.eligibilityBanner}>
           <View style={styles.eligibilityLeft}>
             <View style={styles.eligibilityIcon}>
@@ -110,12 +179,79 @@ export default function VendorDashboardScreen() {
           />
         </View>
 
-        {/* 3 Step Cards matching .step-grid / .step-card in Kaggri-Trade */}
+        {/* Panel: Vận hành & Thương vụ B2B (ưu tiên hiển thị trên đầu khi đã đủ điều kiện) */}
+        <View style={styles.panel}>
+          <View style={styles.panelHeaderBetween}>
+            <Text style={styles.panelTitle}>Hoạt động kinh doanh & Đối soát</Text>
+            <StatusBadge status="ACTIVE" label="HÔM NAY" />
+          </View>
+
+          <View style={styles.quickGrid}>
+            <Pressable
+              onPress={() => router.push("/(vendor)/orders")}
+              style={styles.quickBox}
+              accessibilityRole="button"
+            >
+              <View style={styles.quickBoxHead}>
+                <MaterialIcons name="local-shipping" size={18} color={colors.green} />
+                <StatusBadge
+                  status={pendingOrders > 0 ? "PENDING_REVIEW" : "ACTIVE"}
+                  label={pendingOrders > 0 ? `${pendingOrders} ĐƠN MỚI` : "ỔN ĐỊNH"}
+                />
+              </View>
+              <Text style={styles.quickBoxTitle}>Đơn hàng B2B</Text>
+              <Text style={styles.quickBoxSub}>
+                {totalOrders} đơn · {pendingOrders} chờ xử lý
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push("/vendor/inventory")}
+              style={styles.quickBox}
+              accessibilityRole="button"
+            >
+              <View style={styles.quickBoxHead}>
+                <MaterialIcons name="inventory" size={18} color={colors.green} />
+                <StatusBadge status="IN_STOCK" label="KHO LẠNH" />
+              </View>
+              <Text style={styles.quickBoxTitle}>Tồn kho & Đặt trước</Text>
+              <Text style={styles.quickBoxSub}>Cập nhật sản lượng khả dụng</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push("/vendor/settlement")}
+              style={styles.quickBox}
+              accessibilityRole="button"
+            >
+              <View style={styles.quickBoxHead}>
+                <MaterialIcons name="account-balance-wallet" size={18} color={colors.green} />
+                <StatusBadge status="APPROVED" label="ESCROW" />
+              </View>
+              <Text style={styles.quickBoxTitle}>Ví & Đối soát</Text>
+              <Text style={styles.quickBoxSub}>Khả dụng: 128.450.000 ₫</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push("/vendor/quotes")}
+              style={styles.quickBox}
+              accessibilityRole="button"
+            >
+              <View style={styles.quickBoxHead}>
+                <MaterialIcons name="request-quote" size={18} color={colors.amber} />
+                <StatusBadge status="PREORDER" label="B2B" />
+              </View>
+              <Text style={styles.quickBoxTitle}>Báo giá & Đàm phán</Text>
+              <Text style={styles.quickBoxSub}>Gửi báo giá lô sỉ cho đối tác</Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* 3 Step Cards & Tiến độ hồ sơ */}
         <View style={styles.stepStack}>
           {/* Step 01 */}
           <Pressable
-            onPress={() => router.push("/(vendor)/profile")}
-            style={({ pressed }) => [styles.stepCard, pressed && { borderColor: "#b8c7b3" }]}
+            onPress={() => router.push("/vendor/onboarding-form" as any)}
+            style={({ pressed }) => [styles.stepCard, pressed && { borderColor: colors.primaryFixedDim }]}
           >
             <View style={styles.stepTop}>
               <Text style={styles.stepNum}>01</Text>
@@ -130,8 +266,8 @@ export default function VendorDashboardScreen() {
 
           {/* Step 02 */}
           <Pressable
-            onPress={() => router.push("/(vendor)/profile")}
-            style={({ pressed }) => [styles.stepCard, pressed && { borderColor: "#b8c7b3" }]}
+            onPress={() => router.push("/vendor/agreement" as any)}
+            style={({ pressed }) => [styles.stepCard, pressed && { borderColor: colors.primaryFixedDim }]}
           >
             <View style={styles.stepTop}>
               <Text style={styles.stepNum}>02</Text>
@@ -147,7 +283,7 @@ export default function VendorDashboardScreen() {
           {/* Step 03 */}
           <Pressable
             onPress={() => router.push("/(vendor)/products")}
-            style={({ pressed }) => [styles.stepCard, pressed && { borderColor: "#b8c7b3" }]}
+            style={({ pressed }) => [styles.stepCard, pressed && { borderColor: colors.primaryFixedDim }]}
           >
             <View style={styles.stepTop}>
               <Text style={styles.stepNum}>03</Text>
@@ -161,7 +297,7 @@ export default function VendorDashboardScreen() {
           </Pressable>
         </View>
 
-        {/* Panel: Tiến độ hồ sơ matching .panel in Kaggri-Trade */}
+        {/* Panel: Tiến độ hồ sơ */}
         <View style={styles.panel}>
           <Text style={styles.panelTitle}>Tiến độ hồ sơ</Text>
           <View style={styles.kvGrid}>
@@ -181,64 +317,6 @@ export default function VendorDashboardScreen() {
                 <Text style={styles.kvStrong}>{item.value}</Text>
               </View>
             ))}
-          </View>
-        </View>
-
-        {/* Panel: Vận hành & Thương vụ B2B (Keeping existing vovu modules styled in Kaggri) */}
-        <View style={styles.panel}>
-          <View style={styles.panelHeaderBetween}>
-            <Text style={styles.panelTitle}>Hoạt động kinh doanh & Đối soát</Text>
-            <StatusBadge status="ACTIVE" label="HÔM NAY" />
-          </View>
-
-          <View style={styles.quickGrid}>
-            <Pressable
-              onPress={() => router.push("/(vendor)/orders")}
-              style={styles.quickBox}
-            >
-              <View style={styles.quickBoxHead}>
-                <MaterialIcons name="local-shipping" size={18} color={colors.green} />
-                <StatusBadge status="PENDING_REVIEW" label="1 ĐƠN MỚI" />
-              </View>
-              <Text style={styles.quickBoxTitle}>Đơn hàng B2B</Text>
-              <Text style={styles.quickBoxSub}>5 đơn · 14,4M ₫ chờ xác nhận</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => router.push("/vendor/inventory")}
-              style={styles.quickBox}
-            >
-              <View style={styles.quickBoxHead}>
-                <MaterialIcons name="inventory" size={18} color={colors.green} />
-                <StatusBadge status="IN_STOCK" label="KHO LẠNH" />
-              </View>
-              <Text style={styles.quickBoxTitle}>Tồn kho & Đặt trước</Text>
-              <Text style={styles.quickBoxSub}>Cập nhật sản lượng khả dụng</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => router.push("/vendor/settlement")}
-              style={styles.quickBox}
-            >
-              <View style={styles.quickBoxHead}>
-                <MaterialIcons name="account-balance-wallet" size={18} color={colors.green} />
-                <StatusBadge status="APPROVED" label="ESCROW" />
-              </View>
-              <Text style={styles.quickBoxTitle}>Ví & Đối soát</Text>
-              <Text style={styles.quickBoxSub}>Khả dụng: 128.450.000 ₫</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => router.push("/vendor/quotes")}
-              style={styles.quickBox}
-            >
-              <View style={styles.quickBoxHead}>
-                <MaterialIcons name="request-quote" size={18} color={colors.amber} />
-                <StatusBadge status="PREORDER" label="B2B" />
-              </View>
-              <Text style={styles.quickBoxTitle}>Báo giá & Đàm phán</Text>
-              <Text style={styles.quickBoxSub}>Gửi báo giá lô sỉ cho đối tác</Text>
-            </Pressable>
           </View>
         </View>
       </ScrollView>
@@ -473,7 +551,7 @@ const styles = StyleSheet.create({
     paddingTop: 6,
   },
   quickBoxSub: {
-    fontSize: 10.5,
+    fontSize: 11,
     color: colors.muted,
     backgroundColor: colors.bg,
     borderBottomLeftRadius: borderRadius.md,
@@ -484,5 +562,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingBottom: 10,
     paddingTop: 2,
+  },
+  kpiGrid: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  kpiCard: {
+    flex: 1,
+    backgroundColor: colors.panel,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 14,
+    gap: 4,
+  },
+  kpiLabel: {
+    fontSize: fontSize["label-md"],
+    fontWeight: fontWeight.semibold,
+    color: colors.muted,
+  },
+  kpiValue: {
+    fontSize: 26,
+    fontWeight: fontWeight.extrabold,
+    color: colors.dark,
+    ...tabularNums,
+  },
+  kpiSub: {
+    fontSize: fontSize["label-sm"],
+    color: colors.green,
+    fontWeight: fontWeight.semibold,
   },
 });

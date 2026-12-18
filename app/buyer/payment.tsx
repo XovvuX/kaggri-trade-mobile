@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
 import { WebView, type WebViewNavigation } from "react-native-webview";
-import { colors, fontSize, fontWeight, spacing, borderRadius, shadows } from "@/theme";
+import { colors, fontSize, fontWeight, spacing, borderRadius, shadows, tabularNums } from "@/theme";
 import { useCheckoutStore } from "@/stores/checkout-store";
 import { orderService, paymentService } from "@/services";
 import type { KaggriOrderPayment, KaggriParentOrder } from "@/services/api";
@@ -110,6 +110,10 @@ export default function PaymentScreen() {
         payosOrderCodeRef.current = res.orderCode;
       }
       if (res?.checkoutUrl) {
+        if (!/^https:\/\//i.test(res.checkoutUrl)) {
+          Alert.alert("URL thanh toán không hợp lệ", "Liên kết PayOS phải sử dụng HTTPS.");
+          return;
+        }
         if (Platform.OS === "web") {
           window.location.href = res.checkoutUrl;
         } else {
@@ -193,9 +197,17 @@ export default function PaymentScreen() {
         if (status.status === "PAID") {
           router.replace(`/buyer/order-success?orderId=${orderId}`);
         } else {
+          const statusLabel =
+            status.status === "PENDING"
+              ? "Đang chờ xác nhận"
+              : status.status === "FAILED"
+              ? "Thanh toán thất bại"
+              : status.status === "EXPIRED"
+              ? "Đã hết hạn"
+              : status.status;
           Alert.alert(
             "Đang cập nhật giao dịch",
-            `Trạng thái hiện tại: ${status.status}. Vui lòng bấm Kiểm tra trạng thái sau vài giây.`
+            `Trạng thái hiện tại: ${statusLabel}. Vui lòng bấm Kiểm tra trạng thái sau vài giây.`
           );
         }
       } catch {
@@ -251,8 +263,13 @@ export default function PaymentScreen() {
     }
   };
 
-  const amountVnd = orderPayment?.amountVnd ?? order?.totalVnd ?? 0;
+  const amountVnd =
+    orderPayment?.amountVnd ??
+    order?.requiredUpfrontTotalVnd ??
+    order?.totalVnd ??
+    0;
   const orderNumber = orderPayment?.orderNumber ?? order?.orderNumber ?? orderId;
+  const creditAmountVnd = order?.creditAmountVnd ?? 0;
 
   return (
     <View style={styles.container}>
@@ -284,6 +301,12 @@ export default function PaymentScreen() {
           <View style={styles.amountCard}>
             <Text style={styles.orderCodeLabel}>Đơn hàng #{orderNumber}</Text>
             <Text style={styles.amountValue}>{formatVND(amountVnd)}</Text>
+            {creditAmountVnd > 0 ? (
+              <Text style={{ fontSize: fontSize.xs, color: colors.onSurfaceVariant }}>
+                Tổng đơn: {formatVND(order?.totalVnd ?? amountVnd)} · Phần công nợ:{" "}
+                {formatVND(creditAmountVnd)}
+              </Text>
+            ) : null}
             <View style={styles.timerBadge}>
               <MaterialIcons name="schedule" size={14} color={colors.secondary} />
               <Text style={styles.timerText}>
@@ -368,6 +391,8 @@ export default function PaymentScreen() {
           {payosUrl ? (
             <WebView
               source={{ uri: payosUrl }}
+              originWhitelist={["https://*", "http://localhost*"]}
+              allowFileAccess={false}
               onLoadEnd={() => setPayosWebLoading(false)}
               onShouldStartLoadWithRequest={handleShouldStartLoad}
               onNavigationStateChange={handlePayosNavigation}
@@ -408,7 +433,7 @@ const styles = StyleSheet.create({
     ...shadows.sm,
   },
   orderCodeLabel: { fontSize: fontSize.xs, color: colors.onSurfaceVariant, fontWeight: fontWeight.semibold },
-  amountValue: { fontSize: 28, fontWeight: fontWeight.bold, color: colors.primary },
+  amountValue: { fontSize: 28, fontWeight: fontWeight.bold, color: colors.primary, ...tabularNums },
   timerBadge: {
     flexDirection: "row",
     alignItems: "center",
@@ -418,7 +443,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 999,
   },
-  timerText: { fontSize: fontSize.xs, color: colors.secondary, fontWeight: fontWeight.semibold },
+  timerText: { fontSize: fontSize.xs, color: colors.secondary, fontWeight: fontWeight.semibold, ...tabularNums },
   card: {
     backgroundColor: colors.panel,
     borderRadius: borderRadius.lg,

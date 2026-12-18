@@ -131,32 +131,32 @@ export const colors = {
 } as const;
 
 export const fontSize = {
-  xs: 10,
+  xs: 11,
   sm: 12,
-  md: 13,
+  md: 14,
   lg: 16,
   xl: 18,
   xxl: 22,
-  "display-xl": 30,
-  "display-lg": 26,
-  "headline-xl": 22,
-  "headline-lg": 18,
-  "headline-sm": 15,
+  "display-xl": 32,
+  "display-lg": 28,
+  "headline-xl": 24,
+  "headline-lg": 20,
+  "headline-sm": 16,
   "title-lg": 18,
   "title-md": 16,
   "title-sm": 14,
-  "body-lg": 15,
-  "body-md": 13,
+  "body-lg": 16,
+  "body-md": 14,
   "body-sm": 12,
-  "label-lg": 13,
+  "label-lg": 14,
   "label-md": 12,
   "label-sm": 11,
-  "label-xs": 10,
-  "badge-caps": 10,
+  "label-xs": 11,
+  "badge-caps": 11,
   "price-lg": 22,
   "price-display": 16,
   "price-unit": 13,
-  "tab-bar": 10,
+  "tab-bar": 12,
 } as const;
 
 export const fontWeight = {
@@ -180,14 +180,18 @@ export const spacing = {
 
 export const borderRadius = {
   xs: 4,
-  sm: 6,
-  md: 7,
-  lg: 9,
-  xl: 11,
-  xxl: 14,
-  "2xl": 14,
+  sm: 8,
+  md: 8,
+  lg: 12,
+  xl: 16,
+  xxl: 20,
+  "2xl": 24,
   full: 9999,
 } as const;
+
+export const tabularNums = {
+  fontVariant: ["tabular-nums" as const],
+};
 
 // Kaggri-Trade uses crisp 1px borders and very subtle, flat shadows
 export const shadows = {
