@@ -7,7 +7,6 @@ import {
   Pressable,
   ActivityIndicator,
   Alert,
-  Image,
   useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -15,8 +14,8 @@ import { useRouter, useLocalSearchParams } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
 import { colors, fontWeight, spacing, borderRadius, serifFont, tabularNums } from "@/theme";
 import { StatusBadge } from "@/components/StatusBadge";
+import { RemoteImage } from "@/components/RemoteImage";
 import { productService, vendorService } from "@/services";
-import { resolveImageSource } from "@/services/api";
 import { useCartStore } from "@/stores/cart-store";
 import { useCheckoutStore } from "@/stores/checkout-store";
 import { useAuthStore } from "@/stores/auth-store";
@@ -35,7 +34,6 @@ export default function ProductDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [qty, setQty] = useState(50);
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
-  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [toastMsg, setToastMsg] = useState("");
 
   const addToCart = useCartStore((s) => s.add);
@@ -114,11 +112,6 @@ export default function ProductDetailScreen() {
       : p.available > 0
       ? "IN_STOCK"
       : "OUT_OF_STOCK";
-
-  const activeImage = p.images?.[selectedImageIdx];
-  const activeImageSource = resolveImageSource(activeImage?.src);
-  const hasValidMainImage =
-    activeImage && activeImageSource && !brokenImages[activeImage.id];
 
   const handleAddToCart = async () => {
     if (!isAuthenticated) {
@@ -217,32 +210,26 @@ export default function ProductDetailScreen() {
                   }
                 }}
               >
-                {p.images.map((img, idx) => {
-                  const imgSrc = resolveImageSource(img.src);
-                  return (
-                    <View
-                      key={img.id || idx}
-                      style={[styles.gallerySlide, { width: galleryWidth }]}
-                    >
-                      {imgSrc && !brokenImages[img.id] ? (
-                        <Image
-                          source={imgSrc}
-                          style={styles.detailPhoto}
-                          resizeMode="cover"
-                          onError={() =>
-                            setBrokenImages((prev) => ({ ...prev, [img.id]: true }))
-                          }
-                        />
-                      ) : (
+                {p.images.map((img, idx) => (
+                  <View
+                    key={img.id || idx}
+                    style={[styles.gallerySlide, { width: galleryWidth }]}
+                  >
+                    <RemoteImage
+                      uri={img.src}
+                      preferredWidth={960}
+                      style={styles.detailPhoto}
+                      resizeMode="cover"
+                      fallback={
                         <View style={styles.detailPlaceholder}>
                           <Text style={styles.detailEmoji}>
                             {img.icon || p.image || "🌾"}
                           </Text>
                         </View>
-                      )}
-                    </View>
-                  );
-                })}
+                      }
+                    />
+                  </View>
+                ))}
               </ScrollView>
               {p.images.length > 1 && (
                 <View style={styles.galleryCounter}>
@@ -252,15 +239,6 @@ export default function ProductDetailScreen() {
                 </View>
               )}
             </>
-          ) : hasValidMainImage && activeImageSource ? (
-            <Image
-              source={activeImageSource}
-              style={styles.detailPhoto}
-              resizeMode="cover"
-              onError={() =>
-                setBrokenImages((prev) => ({ ...prev, [activeImage.id]: true }))
-              }
-            />
           ) : (
             <View style={styles.detailPlaceholder}>
               <Text style={styles.detailEmoji}>{p.image || "🌾"}</Text>
@@ -270,35 +248,27 @@ export default function ProductDetailScreen() {
 
         {p.images && p.images.length > 0 ? (
           <View style={styles.thumbnails}>
-            {p.images.map((img, idx) => {
-              const thumbSource = resolveImageSource(img.src);
-              return (
-                <Pressable
-                  key={img.id || idx}
-                  onPress={() => {
-                    setSelectedImageIdx(idx);
-                    galleryRef.current?.scrollTo({
-                      x: idx * galleryWidth,
-                      animated: true,
-                    });
-                  }}
-                  style={[styles.thumbItem, idx === selectedImageIdx && styles.thumbItemActive]}
-                >
-                  {thumbSource && !brokenImages[img.id] ? (
-                    <Image
-                      source={thumbSource}
-                      style={styles.thumbPhoto}
-                      resizeMode="cover"
-                      onError={() =>
-                        setBrokenImages((prev) => ({ ...prev, [img.id]: true }))
-                      }
-                    />
-                  ) : (
-                    <Text style={{ fontSize: 20 }}>{img.icon || p.image || "🌾"}</Text>
-                  )}
-                </Pressable>
-              );
-            })}
+            {p.images.map((img, idx) => (
+              <Pressable
+                key={img.id || idx}
+                onPress={() => {
+                  setSelectedImageIdx(idx);
+                  galleryRef.current?.scrollTo({
+                    x: idx * galleryWidth,
+                    animated: true,
+                  });
+                }}
+                style={[styles.thumbItem, idx === selectedImageIdx && styles.thumbItemActive]}
+              >
+                <RemoteImage
+                  uri={img.src}
+                  preferredWidth={330}
+                  style={styles.thumbPhoto}
+                  resizeMode="cover"
+                  fallback={<Text style={{ fontSize: 20 }}>{img.icon || p.image || "🌾"}</Text>}
+                />
+              </Pressable>
+            ))}
           </View>
         ) : (
           <View style={styles.thumbnails}>

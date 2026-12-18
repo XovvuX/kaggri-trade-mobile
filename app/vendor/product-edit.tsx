@@ -6,7 +6,6 @@ import {
   ScrollView,
   Pressable,
   Alert,
-  Image,
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
@@ -16,11 +15,11 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { colors, fontSize, fontWeight, spacing, borderRadius, serifFont } from "@/theme";
 import { Header } from "@/components/Header";
 import { Input } from "@/components/Input";
+import { RemoteImage } from "@/components/RemoteImage";
 import { StatusBadge } from "@/components/StatusBadge";
 import { productService, vendorProductService } from "@/services";
 import {
   ApiError,
-  resolveImageSource,
   resolveProductImageUrl,
   type KaggriCategory,
   type KaggriRevision,
@@ -67,7 +66,6 @@ export default function VendorProductEditScreen() {
   const [reviewStatus, setReviewStatus] = useState<string>(id ? "APPROVED" : "DRAFT");
   const [visibilityStatus, setVisibilityStatus] = useState<string>(id ? "ACTIVE" : "HIDDEN");
   const [revisions, setRevisions] = useState<KaggriRevision[]>([]);
-  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState("");
 
   const showNotice = (msg: string) => {
@@ -405,35 +403,27 @@ export default function VendorProductEditScreen() {
                     src: "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/be/Picture_of_a_ripe_tomato.jpg/960px-Picture_of_a_ripe_tomato.jpg",
                   },
                 ]
-            ).map((m) => {
-              const imgSource = resolveImageSource(m.src);
-              return (
-                <View key={m.id} style={styles.mediaCard}>
-                  <View style={styles.mediaPreview}>
-                    {imgSource && !brokenImages[m.id] ? (
-                      <Image
-                        source={imgSource}
-                        style={{ width: "100%", height: "100%", borderRadius: borderRadius.sm }}
-                        resizeMode="cover"
-                        onError={() =>
-                          setBrokenImages((prev) => ({ ...prev, [m.id]: true }))
-                        }
-                      />
-                    ) : (
-                      <Text style={{ fontSize: 28 }}>{m.emoji}</Text>
-                    )}
-                  </View>
-                  <View style={styles.mediaRow}>
-                    <Text style={styles.mediaLabel} numberOfLines={1}>
-                      {m.primary ? "Ảnh chính" : "Ảnh phụ"}
-                    </Text>
-                    <Pressable hitSlop={6}>
-                      <Text style={styles.deleteLink}>Xóa</Text>
-                    </Pressable>
-                  </View>
+            ).map((m) => (
+              <View key={m.id} style={styles.mediaCard}>
+                <View style={styles.mediaPreview}>
+                  <RemoteImage
+                    uri={m.src}
+                    preferredWidth={500}
+                    style={{ width: "100%", height: "100%", borderRadius: borderRadius.sm }}
+                    resizeMode="cover"
+                    fallback={<Text style={{ fontSize: 28 }}>{m.emoji}</Text>}
+                  />
                 </View>
-              );
-            })}
+                <View style={styles.mediaRow}>
+                  <Text style={styles.mediaLabel} numberOfLines={1}>
+                    {m.primary ? "Ảnh chính" : "Ảnh phụ"}
+                  </Text>
+                  <Pressable hitSlop={6}>
+                    <Text style={styles.deleteLink}>Xóa</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
           </View>
 
           <Pressable

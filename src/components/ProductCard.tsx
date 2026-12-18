@@ -1,8 +1,8 @@
 import React from "react";
-import { View, Text, Pressable, Image, StyleSheet, ViewStyle } from "react-native";
+import { View, Text, Pressable, StyleSheet, ViewStyle } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { colors, fontSize, fontWeight, borderRadius, tabularNums } from "@/theme";
-import { resolveImageSource } from "@/services/api";
+import { RemoteImage } from "./RemoteImage";
 import { StatusBadge } from "./StatusBadge";
 
 export type Product = {
@@ -37,13 +37,6 @@ type Props = {
 };
 
 export function ProductCard({ product, onPress, style }: Props) {
-  const [imgBroken, setImgBroken] = React.useState(false);
-
-  React.useEffect(() => {
-    setImgBroken(false);
-  }, [product.image]);
-
-  const imgSource = resolveImageSource(product.image);
   const categoryLabel = product.category
     ? CATEGORY_MAP[product.category] ?? product.category
     : "Nông sản";
@@ -76,17 +69,17 @@ export function ProductCard({ product, onPress, style }: Props) {
     >
       {/* Top photo / placeholder matching .card-photo */}
       <View style={styles.cardPhoto}>
-        {imgSource && !imgBroken ? (
-          <Image
-            source={imgSource}
-            style={styles.photoImage}
-            onError={() => setImgBroken(true)}
-          />
-        ) : (
-          <View style={styles.placeholderWrap}>
-            <Text style={styles.emoji}>{product.emoji || "🌾"}</Text>
-          </View>
-        )}
+        <RemoteImage
+          uri={product.image}
+          preferredWidth={500}
+          style={styles.photoImage}
+          resizeMode="cover"
+          fallback={
+            <View style={styles.placeholderWrap}>
+              <Text style={styles.emoji}>{product.emoji || "🌾"}</Text>
+            </View>
+          }
+        />
       </View>
 
       {/* Body matching .card-body */}

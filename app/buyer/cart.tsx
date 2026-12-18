@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   Pressable,
-  Image,
   RefreshControl,
   Alert,
   ActivityIndicator,
@@ -15,10 +14,10 @@ import { useRouter } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
 import { colors, fontSize, fontWeight, spacing, borderRadius, shadows, tabularNums } from "@/theme";
 import { EmptyState } from "@/components/EmptyState";
+import { RemoteImage } from "@/components/RemoteImage";
 import { useCartStore } from "@/stores/cart-store";
 import { useCheckoutStore } from "@/stores/checkout-store";
 import { useAuthStore } from "@/stores/auth-store";
-import { resolveImageSource } from "@/services/api";
 import { formatVND, groupCartByVendor } from "@/utils";
 
 function getIssueMessage(issue: string, minQty: number, available: number, unit: string): string {
@@ -259,15 +258,13 @@ export default function CartScreen() {
                         {selected && <MaterialIcons name="check" size={12} color={colors.onPrimary} />}
                       </Pressable>
                       <View style={styles.itemImage}>
-                        {item.imageUrl && resolveImageSource(item.imageUrl) ? (
-                          <Image
-                            source={resolveImageSource(item.imageUrl)}
-                            style={{ width: "100%", height: "100%", borderRadius: borderRadius.md }}
-                            resizeMode="cover"
-                          />
-                        ) : (
-                          <Text style={styles.itemEmoji}>{item.image}</Text>
-                        )}
+                        <RemoteImage
+                          uri={item.imageUrl}
+                          preferredWidth={330}
+                          style={{ width: "100%", height: "100%", borderRadius: borderRadius.md }}
+                          resizeMode="cover"
+                          fallback={<Text style={styles.itemEmoji}>{item.image}</Text>}
+                        />
                       </View>
                       <View style={styles.itemInfo}>
                         <Text style={styles.itemName} numberOfLines={2}>

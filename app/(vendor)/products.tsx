@@ -6,7 +6,6 @@ import {
   ScrollView,
   Pressable,
   TextInput,
-  Image,
   RefreshControl,
   FlatList,
 } from "react-native";
@@ -15,11 +14,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialIcons } from "@expo/vector-icons";
 import { colors, fontSize, fontWeight, spacing, borderRadius, serifFont } from "@/theme";
 import { KaggriBrand } from "@/components/Header";
+import { RemoteImage } from "@/components/RemoteImage";
 import { StatusBadge } from "@/components/StatusBadge";
 import { EmptyState } from "@/components/EmptyState";
 import { vendorProductService, formatSaleUnit } from "@/services";
 import {
-  resolveImageSource,
   resolveProductImageUrl,
   type KaggriVendorProduct,
 } from "@/services/api";
@@ -150,7 +149,6 @@ export default function VendorProductsScreen() {
   const [reviewFilter, setReviewFilter] = useState<string>("ALL");
   const [visibilityFilter, setVisibilityFilter] = useState<string>("ALL");
   const [apiItems, setApiItems] = useState<VendorProductItem[] | null>(null);
-  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [refreshing, setRefreshing] = useState(false);
 
   const loadProducts = useCallback(async () => {
@@ -304,31 +302,24 @@ export default function VendorProductsScreen() {
             onAction={() => router.push("/vendor/product-edit")}
           />
         }
-        renderItem={({ item: p }) => {
-          const imgSource = resolveImageSource(p.imageUrl);
-          return (
-            <Pressable
-              onPress={() => router.push(`/vendor/product-edit?id=${p.id}` as any)}
-              style={({ pressed }) => [
-                styles.productCard,
-                pressed && { backgroundColor: colors.bg },
-              ]}
-            >
-              <View style={styles.productRowTop}>
-                <View style={styles.emojiThumb}>
-                  {imgSource && !brokenImages[p.id] ? (
-                    <Image
-                      source={imgSource}
-                      style={{ width: "100%", height: "100%", borderRadius: borderRadius.md }}
-                      resizeMode="cover"
-                      onError={() =>
-                        setBrokenImages((prev) => ({ ...prev, [p.id]: true }))
-                      }
-                    />
-                  ) : (
-                    <Text style={{ fontSize: 22 }}>{p.emoji}</Text>
-                  )}
-                </View>
+        renderItem={({ item: p }) => (
+          <Pressable
+            onPress={() => router.push(`/vendor/product-edit?id=${p.id}` as any)}
+            style={({ pressed }) => [
+              styles.productCard,
+              pressed && { backgroundColor: colors.bg },
+            ]}
+          >
+            <View style={styles.productRowTop}>
+              <View style={styles.emojiThumb}>
+                <RemoteImage
+                  uri={p.imageUrl}
+                  preferredWidth={330}
+                  style={{ width: "100%", height: "100%", borderRadius: borderRadius.md }}
+                  resizeMode="cover"
+                  fallback={<Text style={{ fontSize: 22 }}>{p.emoji}</Text>}
+                />
+              </View>
 
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.productName} numberOfLines={1}>
@@ -380,8 +371,7 @@ export default function VendorProductsScreen() {
                 </Pressable>
               </View>
             </Pressable>
-          );
-        }}
+        )}
       />
 
       {/* Extended FAB in Thumb Zone */}
