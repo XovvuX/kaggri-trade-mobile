@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -24,6 +24,7 @@ import {
   serifFont,
   tabularNums,
 } from "@/theme";
+import { RemoteImage } from "@/components/RemoteImage";
 import { vendorOrderService, formatSaleUnit } from "@/services";
 import type { KaggriVendorOrder } from "@/services/api";
 import {
@@ -32,6 +33,7 @@ import {
   getVendorOrderStatusText,
   getStatusChipColor,
 } from "@/utils";
+import { useProductImageLookup } from "@/utils/product-image-map";
 
 export default function VendorOrderDetailScreen() {
   const router = useRouter();
@@ -42,6 +44,14 @@ export default function VendorOrderDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const orderProductIds = useMemo(
+    () => (order ? order.items.map((it) => it.productId) : []),
+    [order]
+  );
+  const getProductImage = useProductImageLookup(orderProductIds, {
+    includeVendor: true,
+  });
 
   // Confirm / Reject Preorder Modals
   const [showConfirmModal, setShowConfirmModal] = useState(false);
@@ -255,6 +265,15 @@ export default function VendorOrderDetailScreen() {
               <Text style={styles.cardTitle}>Sản phẩm trong đơn ({order.items.length})</Text>
               {order.items.map((item) => (
                 <View key={item.id} style={styles.itemRow}>
+                  <View style={styles.itemThumb}>
+                    <RemoteImage
+                      uri={getProductImage(item.productId)}
+                      preferredWidth={330}
+                      style={styles.itemThumbImg}
+                      resizeMode="cover"
+                      fallback={<Text style={{ fontSize: 18 }}>🌿</Text>}
+                    />
+                  </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.itemName}>{item.productNameSnapshot}</Text>
                     <Text style={styles.itemMeta}>
@@ -575,10 +594,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 10,
     paddingVertical: 6,
     borderTopWidth: 1,
     borderTopColor: colors.line,
   },
+  itemThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.cream,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  itemThumbImg: { width: "100%", height: "100%" },
   itemName: { fontSize: fontSize.xs, fontWeight: fontWeight.medium, color: colors.onSurface },
   itemMeta: { fontSize: 11, color: colors.onSurfaceVariant },
   itemTotal: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, color: colors.onSurface },

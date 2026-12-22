@@ -23,9 +23,11 @@ import {
   tabularNums,
 } from "@/theme";
 import { EmptyState } from "@/components/EmptyState";
+import { RemoteImage } from "@/components/RemoteImage";
 import { vendorOrderService, formatSaleUnit } from "@/services";
 import type { KaggriVendorOrder } from "@/services/api";
 import { formatVND, getVendorOrderStatusText, getStatusChipColor } from "@/utils";
+import { useProductImageLookup } from "@/utils/product-image-map";
 
 const TABS = [
   { key: "ALL", label: "Tất cả" },
@@ -96,6 +98,14 @@ export default function VendorOrdersScreen() {
     }
     return map;
   }, [orders]);
+
+  const orderProductIds = useMemo(
+    () => orders.flatMap((o) => o.items.map((it) => it.productId)),
+    [orders]
+  );
+  const getProductImage = useProductImageLookup(orderProductIds, {
+    includeVendor: true,
+  });
 
   const filtered = orders.filter((o) => {
     const matchTab = matchesVendorTab(o, tab);
@@ -275,18 +285,36 @@ export default function VendorOrdersScreen() {
 
                 <View style={styles.orderBody}>
                   {firstItem ? (
-                    <Text style={styles.itemName} numberOfLines={2}>
-                      {firstItem.productNameSnapshot} • {firstItem.quantity}{" "}
-                      {formatSaleUnit(firstItem.saleUnitSnapshot)}
-                      {order.items.length > 1
-                        ? ` (+${order.items.length - 1} mặt hàng khác)`
-                        : ""}
+                    <View style={styles.itemPreviewRow}>
+                      <View style={styles.itemThumb}>
+                        <RemoteImage
+                          uri={getProductImage(firstItem.productId)}
+                          preferredWidth={330}
+                          style={styles.itemThumbImg}
+                          resizeMode="cover"
+                          fallback={<Text style={{ fontSize: 20 }}>🌿</Text>}
+                        />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                        <Text style={styles.itemName} numberOfLines={2}>
+                          {firstItem.productNameSnapshot} • {firstItem.quantity}{" "}
+                          {formatSaleUnit(firstItem.saleUnitSnapshot)}
+                          {order.items.length > 1
+                            ? ` (+${order.items.length - 1} mặt hàng khác)`
+                            : ""}
+                        </Text>
+                        <Text style={styles.itemSub}>
+                          Tiền hàng: {formatVND(order.merchandiseSubtotalVnd)} • Phí VC:{" "}
+                          {formatVND(order.shippingFeeVnd)}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : (
+                    <Text style={styles.itemSub}>
+                      Tiền hàng: {formatVND(order.merchandiseSubtotalVnd)} • Phí VC:{" "}
+                      {formatVND(order.shippingFeeVnd)}
                     </Text>
-                  ) : null}
-                  <Text style={styles.itemSub}>
-                    Tiền hàng: {formatVND(order.merchandiseSubtotalVnd)} • Phí VC:{" "}
-                    {formatVND(order.shippingFeeVnd)}
-                  </Text>
+                  )}
                 </View>
 
                 <View style={styles.orderFooter}>
@@ -462,6 +490,26 @@ const styles = StyleSheet.create({
     borderColor: colors.borderLight,
     paddingVertical: 8,
     gap: 4,
+  },
+  itemPreviewRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  itemThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.cream,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  itemThumbImg: {
+    width: "100%",
+    height: "100%",
   },
   itemName: {
     fontSize: fontSize["body-sm"],

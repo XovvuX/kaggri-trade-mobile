@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -22,7 +22,9 @@ import {
   tabularNums,
 } from "@/theme";
 import { OrderTimeline } from "@/components/OrderTimeline";
+import { RemoteImage } from "@/components/RemoteImage";
 import { orderService, paymentService, formatSaleUnit } from "@/services";
+import { useProductImageLookup } from "@/utils/product-image-map";
 import type {
   KaggriOrderPayment,
   KaggriOrderStatusHistory,
@@ -188,6 +190,15 @@ export default function BuyerOrderDetailScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [acceptingVoId, setAcceptingVoId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const orderProductIds = useMemo(
+    () =>
+      order
+        ? order.vendorOrders.flatMap((vo) => vo.items.map((it) => it.productId))
+        : [],
+    [order]
+  );
+  const getProductImage = useProductImageLookup(orderProductIds);
 
   const loadDetail = useCallback(
     async (isRefresh = false) => {
@@ -498,9 +509,17 @@ export default function BuyerOrderDetailScreen() {
                   {vo.items.map((item) => (
                     <View key={item.id} style={styles.itemRow}>
                       <View style={styles.itemThumb}>
-                        <Text style={{ fontSize: 20 }}>
-                          {getProductEmoji(item.productNameSnapshot)}
-                        </Text>
+                        <RemoteImage
+                          uri={getProductImage(item.productId)}
+                          preferredWidth={330}
+                          style={styles.itemThumbImg}
+                          resizeMode="cover"
+                          fallback={
+                            <Text style={{ fontSize: 20 }}>
+                              {getProductEmoji(item.productNameSnapshot)}
+                            </Text>
+                          }
+                        />
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.itemName} numberOfLines={2}>
@@ -905,6 +924,11 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
+  },
+  itemThumbImg: {
+    width: "100%",
+    height: "100%",
   },
   itemName: {
     fontSize: fontSize["body-sm"],

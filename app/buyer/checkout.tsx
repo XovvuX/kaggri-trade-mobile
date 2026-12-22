@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   View,
   Text,
@@ -17,10 +17,12 @@ import { useRouter } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
 import { colors, fontSize, fontWeight, spacing, borderRadius, shadows } from "@/theme";
 import { Stepper } from "@/components/Stepper";
+import { RemoteImage } from "@/components/RemoteImage";
 import { useCartStore } from "@/stores/cart-store";
 import { useCheckoutStore } from "@/stores/checkout-store";
 import { useAuthStore } from "@/stores/auth-store";
 import { checkoutService, creditService, orderService } from "@/services";
+import { useProductImageLookup } from "@/utils/product-image-map";
 import {
   createIdempotencyKey,
   type KaggriCheckoutPaymentOptionsResponse,
@@ -118,6 +120,15 @@ export default function CheckoutScreen() {
     useState<KaggriCheckoutPaymentOptionsResponse | null>(null);
   const [optionsLoading, setOptionsLoading] = useState(false);
   const [optionsError, setOptionsError] = useState<string | null>(null);
+
+  const checkoutProductIds = useMemo(
+    () => [
+      ...items.map((i) => i.productId),
+      ...quotes.flatMap((q) => q.items.map((it) => it.productId)),
+    ],
+    [items, quotes]
+  );
+  const getProductImage = useProductImageLookup(checkoutProductIds);
   const [vendorSelectionsMap, setVendorSelectionsMap] = useState<
     Record<string, { mode: KaggriDebtPaymentMode; upfrontBps: number }>
   >({});
@@ -677,6 +688,15 @@ export default function CheckoutScreen() {
               </View>
               {effectiveCartItems.map((item) => (
                 <View key={item.productId} style={styles.quoteItemRow}>
+                  <View style={styles.quoteItemThumb}>
+                    <RemoteImage
+                      uri={item.imageUrl || getProductImage(item.productId)}
+                      preferredWidth={330}
+                      style={styles.quoteItemThumbImg}
+                      resizeMode="cover"
+                      fallback={<Text style={{ fontSize: 20 }}>{item.image || "🌿"}</Text>}
+                    />
+                  </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.quoteItemName}>{item.name}</Text>
                     <Text style={styles.quoteItemMeta}>
@@ -793,8 +813,19 @@ export default function CheckoutScreen() {
                           Phí VC: {formatVND(vg.shippingFeeVnd)}
                         </Text>
                       </View>
-                      {vg.items.map((item) => (
+                      {vg.items.map((item) => {
+                        const cartMatch = items.find((ci) => ci.productId === item.productId);
+                        return (
                         <View key={item.id} style={styles.quoteItemRow}>
+                          <View style={styles.quoteItemThumb}>
+                            <RemoteImage
+                              uri={cartMatch?.imageUrl || getProductImage(item.productId)}
+                              preferredWidth={330}
+                              style={styles.quoteItemThumbImg}
+                              resizeMode="cover"
+                              fallback={<Text style={{ fontSize: 20 }}>{cartMatch?.image || "🌿"}</Text>}
+                            />
+                          </View>
                           <View style={{ flex: 1 }}>
                             <Text style={styles.quoteItemName}>
                               {item.productNameSnapshot}
@@ -807,7 +838,8 @@ export default function CheckoutScreen() {
                             {formatVND(item.lineSubtotalVnd)}
                           </Text>
                         </View>
-                      ))}
+                        );
+                      })}
 
                       {optionsLoading ? (
                         <View style={styles.optionsLoadingRow}>
@@ -1144,7 +1176,19 @@ const styles = StyleSheet.create({
   vendorGroupHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   vendorName: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, color: colors.onSurface },
   vendorShip: { fontSize: 11, color: colors.onSurfaceVariant },
-  quoteItemRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  quoteItemRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 10 },
+  quoteItemThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.cream,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  quoteItemThumbImg: { width: "100%", height: "100%" },
   quoteItemName: { fontSize: fontSize.xs, color: colors.onSurface, fontWeight: fontWeight.medium },
   quoteItemMeta: { fontSize: 11, color: colors.onSurfaceVariant },
   quoteItemTotal: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: colors.onSurface },

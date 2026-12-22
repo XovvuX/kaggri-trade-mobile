@@ -81,6 +81,8 @@ apps/mobile/
 │       ├── disputes.tsx            # Tranh chấp & Bồi hoàn (UI mô phỏng cục bộ)
 │       ├── quotes.tsx              # Tạo báo giá sỉ (UI mô phỏng cục bộ)
 │       └── chat/[id].tsx           # Phòng đàm phán khách sỉ (UI mô phỏng cục bộ)
+├── scripts/
+│   └── start-pbl6.mjs              # TCP proxy 3101 -> 3100 + khởi động Expo cho PBL6 Demo
 └── src/
     ├── components/                 # UI Components dùng chung (RemoteImage, ProductCard, OrderCard...)
     ├── data/                       # Dữ liệu dự phòng khi Backend offline
@@ -88,7 +90,7 @@ apps/mobile/
     ├── stores/                     # Zustand stores (`auth-store`, `cart-store`, `checkout-store`)
     ├── theme/                      # Design tokens (màu sắc, typography, spacing, tabularNums)
     ├── types/                      # TypeScript types
-    └── utils/                      # Helpers (`index.ts`, `image-cache.ts`)
+    └── utils/                      # Helpers (`index.ts`, `image-cache.ts`, `product-image-map.ts`)
 ```
 
 ---
@@ -116,14 +118,31 @@ Tạo file `.env` trong thư mục `apps/mobile/` (không commit file `.env` lê
 EXPO_PUBLIC_API_BASE_URL=http://localhost:3000/api/v1
 ```
 
-> **Cơ chế tự động nhận IP LAN trên Expo Go:**  
-> Khi chạy trên điện thoại thật qua cùng mạng Wi-Fi, `src/services/api.ts` sẽ tự động đọc IP LAN của máy tính đang chạy Metro (`Constants.expoConfig.hostUri`) để gọi cổng `3000` của Backend (nếu `EXPO_PUBLIC_API_BASE_URL` đang là `localhost` hoặc IP nội bộ).  
-> Nếu cấu hình domain công khai (`https://...`), ứng dụng sẽ ưu tiên dùng trực tiếp URL trong `EXPO_PUBLIC_API_BASE_URL`.
+> **Cơ chế tự động nhận IP LAN trên Expo Go & Web:**  
+> - **Trên Web:** Ứng dụng ưu tiên sử dụng giá trị trong `EXPO_PUBLIC_API_BASE_URL` (mặc định `http://localhost:3000/api/v1`).
+> - **Trên Expo Go (điện thoại thật qua cùng mạng Wi-Fi):** `src/services/api.ts` tự động đọc IP LAN của máy tính đang chạy Metro (`Constants.expoConfig.hostUri`) kết hợp cổng trong `EXPO_PUBLIC_API_BASE_URL` (mặc định `3000`) nếu URL đang trỏ `localhost` hoặc IP nội bộ.
+> - Nếu cấu hình domain công khai (`https://...`), ứng dụng ưu tiên dùng trực tiếp URL trong `EXPO_PUBLIC_API_BASE_URL`.
 
 ### Bước 3: Khởi động ứng dụng
+
+#### Cách A — Chạy với Backend Dev thông thường (cổng `3000`)
 ```powershell
 npx expo start -c
 ```
+
+#### Cách B — Chạy với Backend Demo PBL6 (cổng `3100`, DB cục bộ)
+Backend Demo PBL6 (`npm run pbl6:start` ở `be/`) chỉ lắng nghe `127.0.0.1:3100`. Để chạy Mobile cho cả **Web** và **Expo Go qua LAN**, dùng lệnh:
+```powershell
+npm run start:pbl6
+```
+Script `scripts/start-pbl6.mjs` sẽ tự động:
+1. Mở TCP proxy `0.0.0.0:3101 -> 127.0.0.1:3100` để điện thoại trong mạng LAN kết nối được Backend Demo.
+2. Đặt `EXPO_PUBLIC_API_BASE_URL=http://127.0.0.1:3101/api/v1` và khởi động Expo Metro.
+
+> **Tài khoản demo PBL6:**
+> - **Buyer:** `buyer1@pbl6.example`
+> - **Vendor:** `vendor001@example.com`
+> - Mật khẩu lấy từ biến `DEMO_PASSWORD` trong file `.env.pbl6-demo` của Backend (không commit file môi trường lên Git).
 
 Sau khi Metro Bundler khởi động:
 - **Điện thoại thật (Android / iOS):** Mở **Expo Go** và quét mã QR trên terminal (điện thoại và máy tính dùng **chung mạng Wi-Fi**).
@@ -140,7 +159,7 @@ npx tsc --noEmit
 
 ## 6. Cơ chế tải & cache ảnh sản phẩm trên Expo Go
 
-Ứng dụng dùng component dùng chung `src/components/RemoteImage.tsx` kết hợp bộ tải và cache `src/utils/image-cache.ts`:
+Ứng dụng dùng component dùng chung `src/components/RemoteImage.tsx` kết hợp bộ tải/cache `src/utils/image-cache.ts` và bảng tra cứu `src/utils/product-image-map.ts`:
 
 - **Trên Web:** Render trực tiếp thẻ `<Image>` qua trình duyệt.
 - **Trên Native (Expo Go Android / iOS):**
@@ -148,19 +167,21 @@ npx tsc --noEmit
   - Tự động gửi `User-Agent` tuân thủ chuẩn Wikimedia Policy cho cả URL Wikimedia Commons lẫn endpoint `/api/v1/products/:id/images/:imageId` có `302 Redirect` (bỏ qua custom header nếu phát hiện presigned Cloud URL).
   - Hàng đợi giới hạn đồng thời tối đa 3 request, gộp trùng URL đang tải, giảm bậc kích thước thumbnail cho danh sách (`330px` / `500px`) và retry 1 lần có backoff khi gặp `429`/`503`.
   - Tự động hiển thị fallback (emoji/placeholder) khi đang tải hoặc ảnh lỗi.
+- **Đồng bộ ảnh đa màn hình (`product-image-map.ts`):** Tự động lưu map `productId -> imageUrl` khi tải catalog, chi tiết sản phẩm, giỏ hàng hoặc danh sách sản phẩm Vendor, giúp các màn hình Đơn hàng (Buyer/Vendor) và Thanh toán hiển thị đúng ảnh sản phẩm dù API đơn hàng chỉ trả về `productId`.
 
 ---
 
 ## 7. Khắc phục lỗi thường gặp trên Expo Go
 
 ### Không kết nối được Backend qua LAN
-1. **Mở cổng `3000` trên Windows Firewall** (PowerShell quyền **Administrator**):
+1. **Mở cổng `3000` (hoặc `3101` khi chạy `npm run start:pbl6`) trên Windows Firewall** (PowerShell quyền **Administrator**):
    ```powershell
    New-NetFirewallRule -DisplayName "Kaggri Backend 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow
+   New-NetFirewallRule -DisplayName "Kaggri PBL6 Proxy 3101" -Direction Inbound -Protocol TCP -LocalPort 3101 -Action Allow
    ```
-2. **Kiểm tra `HOST` của Backend:** Đảm bảo Backend lắng nghe trên `0.0.0.0` (không phải `127.0.0.1`).
+2. **Kiểm tra `HOST` của Backend:** Đảm bảo Backend lắng nghe trên `0.0.0.0` (hoặc dùng `npm run start:pbl6` cho Backend Demo PBL6).
 3. **Kiểm tra Wi-Fi:** Điện thoại và máy tính phải cùng mạng Wi-Fi (tránh Wi-Fi công cộng bật *Client Isolation*).
-4. **Kiểm tra nhanh từ trình duyệt điện thoại:** Mở `http://<IP_MAY_TINH>:3000/api/docs`. Nếu mở được Swagger nghĩa là mạng LAN đã thông.
+4. **Kiểm tra nhanh từ trình duyệt điện thoại:** Mở `http://<IP_MAY_TINH>:3000/api/docs` (hoặc `:3101/api/docs` với chế độ PBL6). Nếu mở được Swagger nghĩa là mạng LAN đã thông.
 
 ### Ảnh sản phẩm chưa cập nhật sau khi cài gói mới
 - Chạy lại `npx expo start -c` để xóa cache Metro và reload ứng dụng trên Expo Go.

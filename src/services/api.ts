@@ -906,11 +906,11 @@ function getExpoLanHost(): string | null {
 }
 
 function resolveDefaultBaseUrl(): string {
+  const envUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/$/, "");
   if (Platform.OS === "web") {
-    return "http://localhost:3000/api/v1";
+    return envUrl || "http://localhost:3000/api/v1";
   }
 
-  const envUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/$/, "");
   let envPort = "3000";
   let envPath = "/api/v1";
 
