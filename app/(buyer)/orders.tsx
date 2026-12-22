@@ -24,10 +24,12 @@ import {
   tabularNums,
 } from "@/theme";
 import { EmptyState } from "@/components/EmptyState";
+import { RemoteImage } from "@/components/RemoteImage";
 import { useAuthStore } from "@/stores/auth-store";
 import { useCartStore } from "@/stores/cart-store";
 import { orderService, formatSaleUnit } from "@/services";
 import type { KaggriParentOrder } from "@/services/api";
+import { useProductImageLookup } from "@/utils/product-image-map";
 import {
   formatVND,
   formatDateTime,
@@ -213,6 +215,14 @@ export default function BuyerOrdersScreen() {
   );
 
   const tabCounts = useMemo(() => countBuyerOrdersByTab(orders), [orders]);
+  const orderProductIds = useMemo(
+    () =>
+      orders.flatMap((o) =>
+        o.vendorOrders.flatMap((vo) => vo.items.map((it) => it.productId))
+      ),
+    [orders]
+  );
+  const getProductImage = useProductImageLookup(orderProductIds);
 
   const handleCancelOrder = (order: KaggriParentOrder) => {
     Alert.alert("Hủy đơn hàng", `Bạn có chắc muốn hủy đơn #${order.orderNumber}?`, [
@@ -495,9 +505,17 @@ export default function BuyerOrdersScreen() {
                 {firstItem ? (
                   <View style={styles.productBox}>
                     <View style={styles.productThumb}>
-                      <Text style={{ fontSize: 22 }}>
-                        {getProductEmoji(firstItem.productNameSnapshot)}
-                      </Text>
+                      <RemoteImage
+                        uri={getProductImage(firstItem.productId)}
+                        preferredWidth={330}
+                        style={styles.productThumbImg}
+                        resizeMode="cover"
+                        fallback={
+                          <Text style={{ fontSize: 22 }}>
+                            {getProductEmoji(firstItem.productNameSnapshot)}
+                          </Text>
+                        }
+                      />
                     </View>
                     <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                       <Text style={styles.productName} numberOfLines={2}>
@@ -838,6 +856,11 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
+  },
+  productThumbImg: {
+    width: "100%",
+    height: "100%",
   },
   productName: {
     fontSize: fontSize["body-sm"],

@@ -532,6 +532,7 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
   },
   productName: {
     fontSize: 14,

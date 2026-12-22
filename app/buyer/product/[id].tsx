@@ -201,6 +201,8 @@ export default function ProductDetailScreen() {
                 horizontal
                 pagingEnabled
                 showsHorizontalScrollIndicator={false}
+                style={{ width: galleryWidth, height: 220 }}
+                contentContainerStyle={{ height: 220 }}
                 onMomentumScrollEnd={(e) => {
                   const nextIdx = Math.round(
                     e.nativeEvent.contentOffset.x / galleryWidth
@@ -892,9 +894,11 @@ const styles = StyleSheet.create({
     color: colors.white,
   },
   gallerySlide: {
-    height: "100%",
+    height: 220,
+    position: "relative",
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
   },
   galleryCounter: {
     position: "absolute",

@@ -8,6 +8,7 @@ import {
   getSession,
   imageUrl,
   query,
+  resolveProductImageUrl,
   setSession,
   type KaggriAdjustment,
   type KaggriAgreement,
@@ -62,6 +63,10 @@ import {
   type KaggriVendorSettlementListResponse,
 } from "./api";
 import { mapKaggriUserToAppUser } from "@/stores/auth-store";
+import {
+  registerProductImage,
+  registerProductImages,
+} from "@/utils/product-image-map";
 
 // ============================================
 // Unit & Product Mappers (Kaggri API -> vovu UI)
@@ -145,7 +150,7 @@ export function mapPublicProductToAppProduct(p: KaggriPublicProduct): Product {
       })
       .map((img) => ({
         id: img.id,
-        src: img.url ? imageUrl(img.url) : undefined,
+        src: resolveProductImageUrl(p.id, img),
         icon: emoji,
         label: img.altText || p.name,
         alt: img.altText || p.name,
@@ -201,6 +206,12 @@ export const productService = {
         `/products${query({ page: 1, limit: 20, sort: "newest", ...filters })}`
       );
       const items = pageData.items.map(mapPublicProductToAppProduct);
+      registerProductImages(
+        items.map((item) => ({
+          productId: item.id,
+          imageUrl: item.images?.[0]?.src,
+        }))
+      );
       return {
         items,
         rawItems: pageData.items,
@@ -257,7 +268,9 @@ export const productService = {
       const raw = await api<KaggriPublicProduct>(
         `/products/${encodeURIComponent(idOrSlug)}`
       );
-      return mapPublicProductToAppProduct(raw);
+      const mapped = mapPublicProductToAppProduct(raw);
+      registerProductImage(mapped.id, mapped.images?.[0]?.src);
+      return mapped;
     } catch {
       const found =
         MOCK_PRODUCTS.find((p) => p.id === idOrSlug || p.slug === idOrSlug) ??
@@ -401,9 +414,20 @@ export const vendorProductService = {
   async list(
     filters: Record<string, string | number | undefined> = {}
   ): Promise<KaggriPage<KaggriVendorProduct>> {
-    return api<KaggriPage<KaggriVendorProduct>>(
+    const res = await api<KaggriPage<KaggriVendorProduct>>(
       `/vendor/products${query({ page: 1, limit: 20, ...filters })}`
     );
+    registerProductImages(
+      (res.items || []).map((p) => {
+        const rev = p.publishedRevision || p.revisions?.[0];
+        const mainImg = rev?.images?.find((i) => i.isMain) || rev?.images?.[0];
+        return {
+          productId: p.id,
+          imageUrl: resolveProductImageUrl(p.id, mainImg),
+        };
+      })
+    );
+    return res;
   },
 
   async getById(id: string): Promise<KaggriVendorProduct> {

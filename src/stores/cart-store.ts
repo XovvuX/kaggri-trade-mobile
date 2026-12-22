@@ -3,6 +3,7 @@ import type { CartItem, Product, Vendor } from "@/types";
 import { getUnitPriceForQty } from "@/utils";
 import { cartService, formatSaleUnit } from "@/services";
 import { getSession, imageUrl, type KaggriCart, type KaggriCartItem } from "@/services/api";
+import { registerProductImages } from "@/utils/product-image-map";
 
 function mapKaggriCartItem(item: KaggriCartItem): CartItem {
   return {
@@ -85,8 +86,15 @@ export const useCartStore = create<CartState>((set, get) => ({
   },
 
   applyApiCart: (cart) => {
+    const mapped = (cart.items || []).map(mapKaggriCartItem);
+    registerProductImages(
+      mapped.map((item) => ({
+        productId: item.productId,
+        imageUrl: item.imageUrl,
+      }))
+    );
     set({
-      items: (cart.items || []).map(mapKaggriCartItem),
+      items: mapped,
       isFromApi: true,
       estimatedSubtotalVnd: cart.estimatedMerchandiseSubtotalVnd ?? 0,
       totalVendorsCount: cart.totalVendors ?? 0,
@@ -146,6 +154,7 @@ export const useCartStore = create<CartState>((set, get) => ({
         unitPrice,
         amount: targetQty * unitPrice,
         image: product.image,
+        imageUrl: product.images?.[0]?.src ?? null,
         vendorName: vendor.shortName,
         minQty: product.minQty,
         available: product.available,
