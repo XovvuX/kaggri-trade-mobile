@@ -16,9 +16,6 @@ import { colors, fontSize, fontWeight, borderRadius, serifFont } from "@/theme";
 import { RoleTabs } from "@/components/RoleTabs";
 import { Input } from "@/components/Input";
 import { KaggriBrand } from "@/components/Header";
-import { useAuthStore } from "@/stores/auth-store";
-import { useCartStore } from "@/stores/cart-store";
-import { useCheckoutStore } from "@/stores/checkout-store";
 import { authService } from "@/services";
 import { ApiError } from "@/services/api";
 
@@ -31,19 +28,23 @@ export default function RegisterScreen() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [businessName, setBusinessName] = useState("");
-  const [taxCode, setTaxCode] = useState("");
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loginStore = useAuthStore((s) => s.login);
-
   const handleRegister = async () => {
     setError(null);
     if (!email.trim() || !password || !fullName.trim()) {
-      setError("Vui lòng điền Họ tên, Email và Mật khẩu (tối thiểu 8 ký tự).");
+      setError("Vui lòng điền Họ tên, Email và Mật khẩu (tối thiểu 10 ký tự).");
+      return;
+    }
+    if (fullName.trim().length < 2) {
+      setError("Họ và tên phải có ít nhất 2 ký tự.");
+      return;
+    }
+    if (password.length < 10) {
+      setError("Mật khẩu phải có tối thiểu 10 ký tự.");
       return;
     }
     setLoading(true);
@@ -55,27 +56,17 @@ export default function RegisterScreen() {
         role,
         buyerType,
         password,
-        company: businessName.trim() || undefined,
-        taxCode: taxCode.trim() || undefined,
       });
-      loginStore(res.user);
-      if (res.user.role === "buyer") {
-        try {
-          const pending = await useCartStore.getState().flushPendingAdd();
-          if (pending?.added?.id && pending.goToCheckout) {
-            useCheckoutStore.getState().setSelectedCartItemIds([pending.added.id]);
-          }
-        } catch {
-          // Ignore pending cart sync error
-        }
-      } else {
-        useCartStore.getState().setPendingAdd(null);
-      }
-      if (params.redirect) {
-        router.replace(params.redirect as any);
-      } else {
-        router.replace(res.user.role === "vendor" ? "/(vendor)" : "/(buyer)");
-      }
+      // Backend does not return a session on register: send the user to sign in.
+      router.replace({
+        pathname: "/auth/login",
+        params: {
+          role,
+          email: res.email,
+          registered: "1",
+          ...(params.redirect ? { redirect: params.redirect } : {}),
+        },
+      });
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -163,7 +154,7 @@ export default function RegisterScreen() {
             />
 
             <Input
-              label="Mật khẩu"
+              label="Mật khẩu (tối thiểu 10 ký tự)"
               placeholder="••••••••"
               secureTextEntry={!showPass}
               autoComplete="new-password"
@@ -238,22 +229,15 @@ export default function RegisterScreen() {
               </View>
             )}
 
-            {(role === "vendor" || buyerType === "BUSINESS") && (
-              <>
-                <Input
-                  label={role === "vendor" ? "Tên nhà vườn / Hợp tác xã" : "Tên doanh nghiệp"}
-                  placeholder={role === "vendor" ? "HTX Nông sản Kaggri" : "Công ty Thực phẩm Xanh"}
-                  value={businessName}
-                  onChangeText={setBusinessName}
-                />
-                <Input
-                  label="Mã số thuế"
-                  placeholder="0312345678"
-                  keyboardType="numeric"
-                  value={taxCode}
-                  onChangeText={setTaxCode}
-                />
-              </>
+            {role === "buyer" && buyerType === "BUSINESS" && (
+              <Text style={styles.fieldHint}>
+                Tên doanh nghiệp và mã số thuế có thể bổ sung sau khi đăng nhập, tại Hồ sơ → Chỉnh sửa hồ sơ.
+              </Text>
+            )}
+            {role === "vendor" && (
+              <Text style={styles.fieldHint}>
+                Thông tin nhà vườn / hợp tác xã sẽ được khai báo trong hồ sơ xét duyệt sau khi đăng nhập.
+              </Text>
             )}
 
             <Pressable
@@ -413,6 +397,11 @@ const styles = StyleSheet.create({
     fontWeight: fontWeight.bold,
     color: "#516153",
     marginBottom: 6,
+  },
+  fieldHint: {
+    fontSize: 11,
+    lineHeight: 16,
+    color: colors.muted,
   },
   buyerTypeRow: {
     flexDirection: "row",

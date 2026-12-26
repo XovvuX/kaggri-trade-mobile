@@ -24,6 +24,8 @@ import { Button } from "@/components/Button";
 import { useAuthStore, mapKaggriUserToAppUser } from "@/stores/auth-store";
 import { authService } from "@/services";
 import { ApiError } from "@/services/api";
+import { normalizeVnPhone } from "@/utils";
+import { getStatusLabelVi } from "@/utils/labels";
 
 export default function BuyerProfileEditScreen() {
   const router = useRouter();
@@ -37,7 +39,7 @@ export default function BuyerProfileEditScreen() {
   const [phone, setPhone] = useState(user?.phone || "");
   const [accountStatus, setAccountStatus] = useState(user?.accountStatus || "ACTIVE");
   const [buyerType, setBuyerType] = useState<"INDIVIDUAL" | "BUSINESS">(
-    user?.buyerType || "BUSINESS"
+    user?.buyerType || "INDIVIDUAL"
   );
   const [businessName, setBusinessName] = useState(user?.company || "");
   const [taxCode, setTaxCode] = useState(user?.taxCode || "");
@@ -73,33 +75,31 @@ export default function BuyerProfileEditScreen() {
       setErrorMsg("Vui lòng nhập họ và tên.");
       return;
     }
+    const normalizedPhone = normalizeVnPhone(phone);
+    if (normalizedPhone === null) {
+      setErrorMsg("Số điện thoại không hợp lệ. Ví dụ: 0912345678.");
+      return;
+    }
     setSaving(true);
     setErrorMsg("");
     setSavedNotice("");
     try {
+      // Single request: Backend only accepts companyName/taxCode for BUSINESS buyers.
       await authService.updateMe({
         fullName: fullName.trim(),
-        phone: phone.trim() || undefined,
-      });
-      await authService.updateBuyerProfile({
-        buyerType,
-        companyName: businessName.trim() || undefined,
-        taxCode: taxCode.trim() || undefined,
+        ...(normalizedPhone ? { phone: normalizedPhone } : {}),
+        ...(buyerType === "BUSINESS"
+          ? {
+              ...(businessName.trim() ? { companyName: businessName.trim() } : {}),
+              ...(taxCode.trim() ? { taxCode: taxCode.trim() } : {}),
+            }
+          : {}),
       });
       const me = await authService.getMe();
       updateUser(mapKaggriUserToAppUser(me, user?.token, user?.refreshToken));
       setSavedNotice("Đã lưu thông tin hồ sơ lên hệ thống Kaggri.");
     } catch (err) {
-      if (err instanceof ApiError && err.status === 0) {
-        updateUser({
-          name: fullName.trim(),
-          phone: phone.trim(),
-          buyerType,
-          company: businessName.trim(),
-          taxCode: taxCode.trim(),
-        });
-        setSavedNotice("Đã lưu thông tin hồ sơ (chế độ ngoại tuyến).");
-      } else if (err instanceof ApiError) {
+      if (err instanceof ApiError) {
         setErrorMsg(err.message);
       } else {
         setErrorMsg("Không thể cập nhật hồ sơ. Vui lòng thử lại.");
@@ -170,7 +170,7 @@ export default function BuyerProfileEditScreen() {
           />
           <Input
             label="Trạng thái tài khoản"
-            value={accountStatus}
+            value={getStatusLabelVi(accountStatus)}
             editable={false}
             style={{
               backgroundColor: colors.bg,
@@ -186,9 +186,9 @@ export default function BuyerProfileEditScreen() {
             <Text style={styles.fieldLabel}>Hình thức mua hàng</Text>
             <View style={styles.buyerTypeRow}>
               <Pressable
-                onPress={() => setBuyerType("INDIVIDUAL")}
+                disabled
                 accessibilityRole="button"
-                accessibilityState={{ selected: buyerType === "INDIVIDUAL" }}
+                accessibilityState={{ selected: buyerType === "INDIVIDUAL", disabled: true }}
                 style={[
                   styles.buyerTypeBtn,
                   buyerType === "INDIVIDUAL" && styles.buyerTypeBtnActive,
@@ -204,9 +204,9 @@ export default function BuyerProfileEditScreen() {
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => setBuyerType("BUSINESS")}
+                disabled
                 accessibilityRole="button"
-                accessibilityState={{ selected: buyerType === "BUSINESS" }}
+                accessibilityState={{ selected: buyerType === "BUSINESS", disabled: true }}
                 style={[
                   styles.buyerTypeBtn,
                   buyerType === "BUSINESS" && styles.buyerTypeBtnActive,
@@ -222,21 +222,28 @@ export default function BuyerProfileEditScreen() {
                 </Text>
               </Pressable>
             </View>
+            <Text style={styles.buyerTypeHint}>
+              Hình thức mua hàng được xác định khi đăng ký tài khoản.
+            </Text>
           </View>
 
-          <Input
-            label="Tên doanh nghiệp"
-            value={businessName}
-            onChangeText={setBusinessName}
-            placeholder="Công ty / đại lý thu mua"
-          />
-          <Input
-            label="Mã số thuế"
-            value={taxCode}
-            onChangeText={setTaxCode}
-            placeholder="0312345678"
-            keyboardType="numeric"
-          />
+          {buyerType === "BUSINESS" && (
+            <>
+              <Input
+                label="Tên doanh nghiệp"
+                value={businessName}
+                onChangeText={setBusinessName}
+                placeholder="Công ty / đại lý thu mua"
+              />
+              <Input
+                label="Mã số thuế"
+                value={taxCode}
+                onChangeText={setTaxCode}
+                placeholder="0312345678"
+                keyboardType="numeric"
+              />
+            </>
+          )}
         </View>
       </ScrollView>
 
@@ -302,6 +309,11 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   buyerTypeRow: { flexDirection: "row", gap: 8 },
+  buyerTypeHint: {
+    fontSize: fontSize["label-sm"],
+    color: colors.muted,
+    marginTop: 6,
+  },
   buyerTypeBtn: {
     flex: 1,
     minHeight: 44,

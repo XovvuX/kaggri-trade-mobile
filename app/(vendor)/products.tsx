@@ -8,6 +8,7 @@ import {
   TextInput,
   RefreshControl,
   FlatList,
+  ActivityIndicator,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -69,100 +70,109 @@ function mapKaggriVendorProductToItem(p: KaggriVendorProduct): VendorProductItem
   };
 }
 
-const VENDOR_PRODUCTS: VendorProductItem[] = [
-  {
-    id: "1",
-    sku: "TC-DL-001",
-    name: "Cà chua Beef Đà Lạt VietGAP",
-    category: "Rau củ",
-    unitPriceVnd: 45000,
-    saleUnit: "kg",
-    onHandQuantity: 2500,
-    reservedQuantity: 320,
-    reviewStatus: "APPROVED",
-    visibilityStatus: "ACTIVE",
-    emoji: "🍅",
-    imageUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c3/Organic_home-grown_tomatoes_-_unripe_to_ripe.jpg/960px-Organic_home-grown_tomatoes_-_unripe_to_ripe.jpg",
-  },
-  {
-    id: "2",
-    sku: "XL-LD-002",
-    name: "Xà lách Thủy Canh Lollo Xanh",
-    category: "Rau củ",
-    unitPriceVnd: 40000,
-    saleUnit: "kg",
-    onHandQuantity: 180,
-    reservedQuantity: 50,
-    reviewStatus: "APPROVED",
-    visibilityStatus: "ACTIVE",
-    emoji: "🥬",
-    imageUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/19/Hydroponic_Kheti_Lettuce.jpg/960px-Hydroponic_Kheti_Lettuce.jpg",
-  },
-  {
-    id: "3",
-    sku: "CR-DL-003",
-    name: "Cà rốt baby Đà Lạt",
-    category: "Rau củ",
-    unitPriceVnd: 22000,
-    saleUnit: "kg",
-    onHandQuantity: 1800,
-    reservedQuantity: 200,
-    reviewStatus: "APPROVED",
-    visibilityStatus: "ACTIVE",
-    emoji: "🥕",
-    imageUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a2/Vegetable-Carrot-Bundle-wStalks.jpg/960px-Vegetable-Carrot-Bundle-wStalks.jpg",
-  },
-  {
-    id: "4",
-    sku: "SR-KP-004",
-    name: "Xoài cát Hòa Lộc",
-    category: "Trái cây",
-    unitPriceVnd: 67500,
-    saleUnit: "kg",
-    onHandQuantity: 0,
-    reservedQuantity: 0,
-    reviewStatus: "APPROVED",
-    visibilityStatus: "OUT_OF_STOCK",
-    emoji: "🥭",
-    imageUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d5/Alphonso_Mango_In_a_non-ripe_state.jpg/960px-Alphonso_Mango_In_a_non-ripe_state.jpg",
-  },
-  {
-    id: "5",
-    sku: "BC-LD-005",
-    name: "Bắp cải trái tim Đà Lạt",
-    category: "Rau củ",
-    unitPriceVnd: 16800,
-    saleUnit: "kg",
-    onHandQuantity: 600,
-    reservedQuantity: 0,
-    reviewStatus: "PENDING_REVIEW",
-    visibilityStatus: "HIDDEN",
-    emoji: "🥬",
-    imageUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/69/Brassica_rapa_subsp._pekinensis_%27Manoko%27_kz01.jpg/960px-Brassica_rapa_subsp._pekinensis_%27Manoko%27_kz01.jpg",
-  },
+type ProductStatusTab =
+  | "ALL"
+  | "APPROVED"
+  | "PENDING_REVIEW"
+  | "DRAFT"
+  | "ACTIVE"
+  | "HIDDEN";
+
+const PRODUCT_TABS: Array<{ key: ProductStatusTab; label: string }> = [
+  { key: "ALL", label: "Tất cả" },
+  { key: "APPROVED", label: "Đã duyệt" },
+  { key: "PENDING_REVIEW", label: "Chờ duyệt" },
+  { key: "DRAFT", label: "Bản nháp" },
+  { key: "ACTIVE", label: "Đang hiển thị" },
+  { key: "HIDDEN", label: "Đang ẩn" },
 ];
 
 export default function VendorProductsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [search, setSearch] = useState("");
-  const [reviewFilter, setReviewFilter] = useState<string>("ALL");
-  const [visibilityFilter, setVisibilityFilter] = useState<string>("ALL");
-  const [apiItems, setApiItems] = useState<VendorProductItem[] | null>(null);
+  const [statusTab, setStatusTab] = useState<ProductStatusTab>("ALL");
+  const [items, setItems] = useState<VendorProductItem[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
+  const PAGE_SIZE = 20;
+
+  const getApiFilterParams = useCallback(() => {
+    const reviewStatus =
+      statusTab === "APPROVED" ||
+      statusTab === "PENDING_REVIEW" ||
+      statusTab === "DRAFT"
+        ? statusTab
+        : undefined;
+    const visibility =
+      statusTab === "ACTIVE" || statusTab === "HIDDEN" ? statusTab : undefined;
+    return {
+      search: search.trim() || undefined,
+      reviewStatus,
+      visibility,
+    };
+  }, [search, statusTab]);
+
   const loadProducts = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
     try {
-      const page = await vendorProductService.list({
-        search: search.trim() || undefined,
-        reviewStatus: reviewFilter !== "ALL" ? reviewFilter : undefined,
-        visibility: visibilityFilter !== "ALL" ? visibilityFilter : undefined,
+      const res = await vendorProductService.list({
+        page: 1,
+        limit: PAGE_SIZE,
+        ...getApiFilterParams(),
       });
-      setApiItems(page.items.map(mapKaggriVendorProductToItem));
-    } catch {
-      setApiItems(null);
+      const mapped = (res.items || []).map(mapKaggriVendorProductToItem);
+      const total = res.pagination?.total ?? mapped.length;
+      setItems(mapped);
+      setTotalCount(total);
+      setPage(1);
+      setHasMore(mapped.length >= PAGE_SIZE && mapped.length < total);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Không thể tải danh sách sản phẩm của nhà cung cấp."
+      );
+      setHasMore(false);
+    } finally {
+      setLoading(false);
     }
-  }, [search, reviewFilter, visibilityFilter]);
+  }, [getApiFilterParams]);
+
+  const loadMoreProducts = useCallback(async () => {
+    if (loading || loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const nextPage = page + 1;
+      const res = await vendorProductService.list({
+        page: nextPage,
+        limit: PAGE_SIZE,
+        ...getApiFilterParams(),
+      });
+      const batch = (res.items || []).map(mapKaggriVendorProductToItem);
+      const total = res.pagination?.total ?? 0;
+      setItems((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        const merged = [...prev, ...batch.filter((p) => !seen.has(p.id))];
+        setHasMore(
+          batch.length >= PAGE_SIZE && merged.length < (total || merged.length + 1)
+        );
+        return merged;
+      });
+      setPage(nextPage);
+    } catch {
+      // Keep current list on transient load-more error
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loading, loadingMore, hasMore, page, getApiFilterParams]);
 
   useEffect(() => {
     loadProducts();
@@ -177,19 +187,7 @@ export default function VendorProductsScreen() {
     }
   }, [loadProducts]);
 
-  const baseList = apiItems ?? VENDOR_PRODUCTS;
-  const filtered = baseList.filter((p) => {
-    if (reviewFilter !== "ALL" && p.reviewStatus !== reviewFilter) return false;
-    if (visibilityFilter !== "ALL" && p.visibilityStatus !== visibilityFilter) return false;
-    if (
-      search.trim() &&
-      !p.name.toLowerCase().includes(search.toLowerCase()) &&
-      !p.sku.toLowerCase().includes(search.toLowerCase())
-    ) {
-      return false;
-    }
-    return true;
-  });
+  const filtered = items;
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -219,11 +217,20 @@ export default function VendorProductsScreen() {
             colors={[colors.green]}
           />
         }
+        onEndReached={loadMoreProducts}
+        onEndReachedThreshold={0.4}
+        ListFooterComponent={
+          loadingMore ? (
+            <View style={{ paddingVertical: 14, alignItems: "center" }}>
+              <ActivityIndicator size="small" color={colors.green} />
+            </View>
+          ) : undefined
+        }
         ListHeaderComponent={
           <View style={{ gap: 12 }}>
             {/* Title matching ProductList in Kaggri-Trade/fe/src/products.tsx */}
             <View style={styles.titleBlock}>
-              <Text style={styles.eyebrow}>BƯỚC 03 · ĐƯA NÔNG SẢN LÊN KAGGRI</Text>
+              <Text style={styles.eyebrow}>QUẢN LÝ GIAN HÀNG</Text>
               <Text style={styles.h1}>Sản phẩm của tôi</Text>
               <Text style={styles.subtitle}>
                 Quản lý thông tin nông sản, trạng thái xét duyệt, hiển thị và tồn kho.
@@ -248,59 +255,62 @@ export default function VendorProductsScreen() {
                 )}
               </View>
 
-              <View style={styles.filterRow}>
-                <Pressable
-                  onPress={() =>
-                    setReviewFilter((prev) =>
-                      prev === "ALL"
-                        ? "APPROVED"
-                        : prev === "APPROVED"
-                        ? "PENDING_REVIEW"
-                        : prev === "PENDING_REVIEW"
-                        ? "DRAFT"
-                        : "ALL"
-                    )
-                  }
-                  style={styles.filterSelect}
-                >
-                  <Text style={styles.filterSelectLabel}>Xét duyệt:</Text>
-                  <Text style={styles.filterSelectValue} numberOfLines={1}>
-                    {reviewFilter === "ALL" ? "Tất cả" : reviewFilter}
-                  </Text>
-                  <MaterialIcons name="expand-more" size={15} color={colors.muted} />
-                </Pressable>
-
-                <Pressable
-                  onPress={() =>
-                    setVisibilityFilter((prev) =>
-                      prev === "ALL"
-                        ? "ACTIVE"
-                        : prev === "ACTIVE"
-                        ? "OUT_OF_STOCK"
-                        : prev === "OUT_OF_STOCK"
-                        ? "HIDDEN"
-                        : "ALL"
-                    )
-                  }
-                  style={styles.filterSelect}
-                >
-                  <Text style={styles.filterSelectLabel}>Hiển thị:</Text>
-                  <Text style={styles.filterSelectValue} numberOfLines={1}>
-                    {visibilityFilter === "ALL" ? "Tất cả" : visibilityFilter}
-                  </Text>
-                  <MaterialIcons name="expand-more" size={15} color={colors.muted} />
-                </Pressable>
-              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterRow}
+              >
+                {PRODUCT_TABS.map((t) => {
+                  const active = statusTab === t.key;
+                  return (
+                    <Pressable
+                      key={t.key}
+                      onPress={() => setStatusTab(t.key)}
+                      style={[
+                        styles.filterSelect,
+                        active && {
+                          borderColor: colors.green,
+                          backgroundColor: colors.greenSoft,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.filterSelectValue,
+                          { flex: 0 },
+                          active && { color: colors.green },
+                        ]}
+                      >
+                        {t.label}
+                        {active && !loading ? ` (${totalCount})` : ""}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
             </View>
           </View>
         }
         ListEmptyComponent={
-          <EmptyState
-            title="Chưa có sản phẩm nào"
-            description="Hãy thêm nông sản đầu tiên để giới thiệu mùa vụ và nguồn hàng của bạn trên Kaggri."
-            actionLabel="Thêm sản phẩm"
-            onAction={() => router.push("/vendor/product-edit")}
-          />
+          loading ? (
+            <View style={{ paddingVertical: 36, alignItems: "center" }}>
+              <ActivityIndicator size="large" color={colors.green} />
+            </View>
+          ) : errorMsg ? (
+            <EmptyState
+              title="Không thể tải sản phẩm"
+              description={errorMsg}
+              actionLabel="Thử lại"
+              onAction={loadProducts}
+            />
+          ) : (
+            <EmptyState
+              title="Chưa có sản phẩm nào"
+              description="Hãy thêm nông sản đầu tiên để giới thiệu mùa vụ và nguồn hàng của bạn trên Kaggri."
+              actionLabel="Thêm sản phẩm"
+              onAction={() => router.push("/vendor/product-edit")}
+            />
+          )
         }
         renderItem={({ item: p }) => (
           <Pressable

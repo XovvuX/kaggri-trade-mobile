@@ -23,7 +23,7 @@ import { formatVND, groupCartByVendor } from "@/utils";
 function getIssueMessage(issue: string, minQty: number, available: number, unit: string): string {
   switch (issue) {
     case "MINIMUM_ORDER_QUANTITY_NOT_MET":
-      return `Chưa đạt số lượng tối thiểu (MOQ: ${minQty} ${unit})`;
+      return `Chưa đạt số lượng đặt tối thiểu (${minQty} ${unit})`;
     case "INSUFFICIENT_STOCK_AND_PREORDER_DISABLED":
       return `Tồn kho không đủ (còn ${available} ${unit}) và không hỗ trợ đặt trước`;
     case "INVALID_UNIT_PRECISION":
@@ -184,11 +184,12 @@ export default function CartScreen() {
         </Pressable>
       </View>
 
-      {/* B2B Banner */}
+      {/* Payment Assurance Banner */}
       <View style={styles.b2bBanner}>
         <MaterialIcons name="verified-user" size={16} color={colors.tertiaryFixed} />
-        <Text style={styles.b2bText}>THANH TOÁN TRƯỚC 100% • KHÔNG COD</Text>
-        <Text style={styles.b2bContract}>Bảo hộ Escrow</Text>
+        <Text style={styles.b2bText}>
+          Thanh toán an toàn qua Kaggri · Hỗ trợ đặt cọc & mua chịu
+        </Text>
       </View>
 
       {loading && items.length === 0 ? (

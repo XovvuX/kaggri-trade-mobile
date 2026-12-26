@@ -56,6 +56,7 @@ export const useCheckoutStore = create<CheckoutState>((set) => ({
   reset: () =>
     set({
       selectedCartItemIds: [],
+      deliveryAddress: defaultAddress,
       quotes: [],
       createdOrders: [],
       activeOrder: null,

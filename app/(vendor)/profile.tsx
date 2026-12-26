@@ -22,33 +22,39 @@ import { KaggriBrand } from "@/components/Header";
 import { StatusBadge } from "@/components/StatusBadge";
 import { useAuthStore } from "@/stores/auth-store";
 import { authService, onboardingService } from "@/services";
+import { getStatusLabelVi } from "@/utils/labels";
 
 export default function VendorProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
-  const switchRole = useAuthStore((s) => s.setRole);
 
-  const [displayName, setDisplayName] = useState("HTX Nông Nghiệp Lạc Dương");
-  const [province, setProvince] = useState("Lâm Đồng");
-  const [appStatus, setAppStatus] = useState<string>("APPROVED");
-  const [agreementSigned, setAgreementSigned] = useState<boolean>(false);
+  const [displayName, setDisplayName] = useState(
+    user?.company || user?.name || "Nhà cung cấp Kaggri"
+  );
+  const [province, setProvince] = useState("");
+  const [appStatus, setAppStatus] = useState<string>(
+    user?.vendorApprovalStatus || "NOT_SUBMITTED"
+  );
+  const [agreementStatus, setAgreementStatus] = useState<string>("NOT_SUBMITTED");
 
   useEffect(() => {
     let mounted = true;
-    Promise.all([
-      onboardingService.getProgress().catch(() => null),
-      onboardingService.listAgreements().catch(() => null),
-    ]).then(([prog, ags]) => {
+    Promise.allSettled([
+      onboardingService.getProgress(),
+      onboardingService.listAgreements(),
+    ]).then(([progRes, agsRes]) => {
       if (!mounted) return;
-      const app = prog?.application;
+      const app = progRes.status === "fulfilled" ? progRes.value?.application : null;
       if (app) {
         if (app.displayName) setDisplayName(app.displayName);
         if (app.province) setProvince(app.province);
         if (app.status) setAppStatus(app.status);
       }
-      if (ags && ags.length > 0) {
-        setAgreementSigned(ags[0].status === "ACTIVE" || ags[0].status === "SIGNED");
+      const ags = agsRes.status === "fulfilled" ? agsRes.value : null;
+      if (ags && ags.length > 0 && ags[0].status) {
+        setAgreementStatus(ags[0].status);
       }
     });
     return () => {
@@ -77,7 +83,7 @@ export default function VendorProfileScreen() {
         <KaggriBrand compact />
         <StatusBadge
           status={appStatus}
-          label={appStatus === "APPROVED" ? "ĐÃ XÁC MINH" : appStatus}
+          label={appStatus === "APPROVED" ? "ĐÃ XÁC MINH" : getStatusLabelVi(appStatus)}
         />
       </View>
 
@@ -103,7 +109,9 @@ export default function VendorProfileScreen() {
               {displayName}
             </Text>
             <Text style={styles.vendorMeta} numberOfLines={1}>
-              Vùng trồng: {province} · Nhà cung cấp B2B
+              {province
+                ? `Vùng trồng: ${province} · Nhà cung cấp nông sản`
+                : user?.email || "Nhà cung cấp nông sản trên Kaggri"}
             </Text>
           </View>
           <View style={styles.editIconPill}>
@@ -127,14 +135,14 @@ export default function VendorProfileScreen() {
                 route: "/vendor/settlement",
               },
               {
-                icon: "request-quote" as const,
-                label: "Báo giá sỉ",
-                route: "/vendor/quotes",
+                icon: "credit-score" as const,
+                label: "Tín dụng",
+                route: "/vendor/credit",
               },
               {
-                icon: "agriculture" as const,
-                label: "Thu hoạch",
-                route: "/vendor/supply-plan",
+                icon: "tune" as const,
+                label: "Chính sách TT",
+                route: "/vendor/payment-policy",
               },
             ].map((item, idx) => (
               <Pressable
@@ -194,7 +202,7 @@ export default function VendorProfileScreen() {
                 Ký xác nhận điện tử và xem nhật ký kiểm toán hợp đồng
               </Text>
             </View>
-            <StatusBadge status={agreementSigned ? "SIGNED" : "DRAFT"} />
+            <StatusBadge status={agreementStatus} />
             <MaterialIcons name="chevron-right" size={20} color={colors.muted} />
           </Pressable>
         </View>
@@ -216,30 +224,11 @@ export default function VendorProfileScreen() {
               onPress: () => router.push("/vendor/payment-policy" as any),
             },
             {
-              icon: "event-repeat" as const,
-              title: "Đề xuất đơn định kỳ",
-              desc: "Phê duyệt hoặc đề xuất lại giá cho lịch giao lặp lại",
-              onPress: () => router.push("/vendor/subscriptions" as any),
-            },
-            {
-              icon: "gavel" as const,
-              title: "Tranh chấp & Bồi hoàn",
-              desc: "Xử lý khiếu nại hàng hóa từ khách thu mua",
-              onPress: () => router.push("/vendor/disputes" as any),
-            },
-            {
-              icon: "chat" as const,
-              title: "Phòng đàm phán khách sỉ",
-              desc: "Trao đổi trực tiếp với Trưởng ban thu mua siêu thị",
-              onPress: () => router.push("/vendor/chat/buyer-green-food" as any),
-            },
-            {
               icon: "shopping-bag" as const,
-              title: "Chuyển sang giao diện Người mua",
-              desc: "Xem Chợ Nông Sản Kaggri dưới góc nhìn đối tác thu mua",
+              title: "Xem Chợ Nông Sản",
+              desc: "Xem danh mục công khai (giữ nguyên phiên Nhà cung cấp)",
               onPress: () => {
-                switchRole("buyer");
-                router.replace("/(buyer)");
+                router.push("/(buyer)");
               },
             },
           ].map((item, idx) => (

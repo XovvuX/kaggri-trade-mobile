@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import Constants from "expo-constants";
+import * as SecureStore from "expo-secure-store";
 
 // ============================================
 // Kaggri-Trade Backend API Types (Module 1, 2, 3)
@@ -954,8 +955,57 @@ function resolveDefaultBaseUrl(): string {
 export const API_BASE_URL = resolveDefaultBaseUrl();
 export const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1\/?$/, "");
 
+const SESSION_STORAGE_KEY = "kaggri_mobile_session_v1";
+
 let currentSession: KaggriSession | null = null;
 const sessionListeners = new Set<(session: KaggriSession | null) => void>();
+
+async function persistSession(session: KaggriSession | null): Promise<void> {
+  try {
+    if (Platform.OS === "web") {
+      if (typeof globalThis.localStorage === "undefined") return;
+      if (session) {
+        globalThis.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+      } else {
+        globalThis.localStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+      return;
+    }
+    if (session) {
+      await SecureStore.setItemAsync(SESSION_STORAGE_KEY, JSON.stringify(session));
+    } else {
+      await SecureStore.deleteItemAsync(SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota or unavailability errors
+  }
+}
+
+export async function hydrateSession(): Promise<KaggriSession | null> {
+  try {
+    let raw: string | null = null;
+    if (Platform.OS === "web") {
+      raw =
+        typeof globalThis.localStorage !== "undefined"
+          ? globalThis.localStorage.getItem(SESSION_STORAGE_KEY)
+          : null;
+    } else {
+      raw = await SecureStore.getItemAsync(SESSION_STORAGE_KEY);
+    }
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as KaggriSession;
+    if (!parsed?.accessToken || !parsed?.user?.id || !parsed?.user?.role) {
+      await persistSession(null);
+      return null;
+    }
+    currentSession = parsed;
+    sessionListeners.forEach((fn) => fn(currentSession));
+    return parsed;
+  } catch {
+    await persistSession(null);
+    return null;
+  }
+}
 
 export function getSession(): KaggriSession | null {
   return currentSession;
@@ -963,6 +1013,7 @@ export function getSession(): KaggriSession | null {
 
 export function setSession(session: KaggriSession | null): void {
   currentSession = session;
+  void persistSession(session);
   sessionListeners.forEach((fn) => fn(currentSession));
 }
 

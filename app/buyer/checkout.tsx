@@ -36,38 +36,6 @@ import {
   getPaymentModeLabel,
 } from "@/utils";
 
-type PaymentMethodOption = {
-  id: "vietqr" | "escrow_bank_transfer" | "b2b_credit_line";
-  title: string;
-  description: string;
-  badge: string;
-  icon: React.ComponentProps<typeof MaterialIcons>["name"];
-};
-
-const PAYMENT_METHODS: PaymentMethodOption[] = [
-  {
-    id: "vietqr",
-    title: "Thanh toán trực tuyến VietQR (PayOS)",
-    description: "Quét mã VietQR chuyển khoản nhanh 24/7 từ mọi ngân hàng. Tự động xác nhận.",
-    badge: "Khuyên dùng",
-    icon: "qr-code-2",
-  },
-  {
-    id: "escrow_bank_transfer",
-    title: "Chuyển khoản ký quỹ sàn Kaggri-Trade",
-    description: "Tiền được phong tỏa an toàn qua hệ thống Escrow và chỉ giải ngân sau khi nhận hàng.",
-    badge: "Bảo vệ 100%",
-    icon: "account-balance",
-  },
-  {
-    id: "b2b_credit_line",
-    title: "Hạn mức công nợ doanh nghiệp (B2B Credit)",
-    description: "Thanh toán trả chậm theo chu kỳ NET 15 hoặc NET 30 dành cho pháp nhân đã thẩm định.",
-    badge: "NET 15/30",
-    icon: "business-center",
-  },
-];
-
 export default function CheckoutScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -109,10 +77,6 @@ export default function CheckoutScreen() {
   const [invoiceTaxCode, setInvoiceTaxCode] = useState(user?.taxCode || "");
   const [invoiceAddress, setInvoiceAddress] = useState("");
   const [invoiceEmail, setInvoiceEmail] = useState(user?.email || "");
-
-  // 3. Payment Method
-  const [selectedMethod, setSelectedMethod] =
-    useState<PaymentMethodOption["id"]>("vietqr");
 
   const [previewLoading, setPreviewLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -643,39 +607,15 @@ export default function CheckoutScreen() {
               )}
             </View>
 
-            {/* 3. Payment Method Selection (3 options matching Web) */}
+            {/* 3. Payment & Credit Guidance */}
             <View style={styles.sectionCard}>
               <View style={styles.sectionTitleRow}>
                 <MaterialIcons name="payments" size={18} color={colors.primary} />
-                <Text style={styles.sectionTitle}>3. Phương thức thanh toán</Text>
+                <Text style={styles.sectionTitle}>3. Hình thức thanh toán & mua chịu</Text>
               </View>
-              <View style={styles.formGap}>
-                {PAYMENT_METHODS.map((pm) => {
-                  const active = selectedMethod === pm.id;
-                  return (
-                    <Pressable
-                      key={pm.id}
-                      style={[styles.methodCard, active && styles.methodCardActive]}
-                      onPress={() => setSelectedMethod(pm.id)}
-                    >
-                      <View style={styles.methodHeader}>
-                        <View style={styles.methodLeft}>
-                          <MaterialIcons
-                            name={pm.icon}
-                            size={20}
-                            color={active ? colors.primary : colors.onSurfaceVariant}
-                          />
-                          <Text style={styles.methodTitle}>{pm.title}</Text>
-                        </View>
-                        <View style={styles.methodBadge}>
-                          <Text style={styles.methodBadgeText}>{pm.badge}</Text>
-                        </View>
-                      </View>
-                      <Text style={styles.methodDesc}>{pm.description}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <Text style={styles.mutedHint}>
+                Ở bước xem báo giá kế tiếp, bạn sẽ chọn hình thức thanh toán (thanh toán toàn bộ qua VietQR PayOS, đặt cọc khi nhận hàng hoặc sử dụng hạn mức mua chịu) riêng cho từng nhà cung cấp.
+              </Text>
             </View>
 
             {/* 4. Selected Cart Products */}
@@ -785,8 +725,8 @@ export default function CheckoutScreen() {
                 <View style={styles.sectionHeader}>
                   <Text style={styles.sectionTitle}>
                     {activeQuote.checkoutType === "PREORDER"
-                      ? "Báo giá Đặt trước (Preorder)"
-                      : "Báo giá Giao ngay (In-stock)"}
+                      ? "Báo giá Đặt trước"
+                      : "Báo giá Giao ngay"}
                   </Text>
                   <Text style={styles.quoteSubtotal}>{formatVND(activeQuote.totalVnd)}</Text>
                 </View>

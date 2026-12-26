@@ -392,7 +392,7 @@ export default function VendorOrderDetailScreen() {
                   onPress={() =>
                     runAction(
                       () => vendorOrderService.ship(order.id),
-                      "Đã bàn giao đơn hàng cho vận chuyển (SHIPPED)."
+                      "Đã bàn giao đơn hàng cho đơn vị vận chuyển."
                     )
                   }
                 >
@@ -411,7 +411,7 @@ export default function VendorOrderDetailScreen() {
                   onPress={() =>
                     runAction(
                       () => vendorOrderService.deliver(order.id),
-                      "Đã xác nhận giao hàng tới điểm nhận (DELIVERED)."
+                      "Đã xác nhận giao hàng tới điểm nhận."
                     )
                   }
                 >
@@ -431,7 +431,7 @@ export default function VendorOrderDetailScreen() {
       <Modal visible={showConfirmModal} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Xác nhận nguồn cung Preorder</Text>
+            <Text style={styles.modalTitle}>Xác nhận nguồn cung đặt trước</Text>
             <Text style={styles.modalLabel}>Ngày dự kiến có hàng (YYYY-MM-DD) *</Text>
             <View style={styles.quickDateRow}>
               {[3, 7, 14].map((d) => {

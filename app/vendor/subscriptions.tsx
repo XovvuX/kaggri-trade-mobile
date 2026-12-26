@@ -140,7 +140,7 @@ export default function VendorSubscriptionsScreen() {
         <View style={styles.mockBanner}>
           <MaterialIcons name="info-outline" size={16} color="#8c6320" />
           <Text style={styles.mockBannerText}>
-            Dữ liệu mô phỏng cục bộ — Đề xuất đơn định kỳ đang chờ API Backend.
+            Tính năng đang trong giai đoạn thử nghiệm giao diện — thao tác chỉ lưu tạm trên thiết bị.
           </Text>
         </View>
 

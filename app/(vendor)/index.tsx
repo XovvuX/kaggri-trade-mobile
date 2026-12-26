@@ -23,40 +23,65 @@ import { KaggriBrand } from "@/components/Header";
 import { StatusBadge } from "@/components/StatusBadge";
 import {
   onboardingService,
+  vendorDebtService,
   vendorOrderService,
   vendorProductService,
 } from "@/services";
-import type { KaggriEligibility, KaggriProgress } from "@/services/api";
+import { toVndNumber, type KaggriEligibility, type KaggriProgress } from "@/services/api";
+import { useAuthStore } from "@/stores/auth-store";
+import { formatVND } from "@/utils";
+import { getStatusLabelVi } from "@/utils/labels";
 
 export default function VendorDashboardScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const user = useAuthStore((s) => s.user);
   const [eligibility, setEligibility] = useState<KaggriEligibility | null>(null);
   const [progress, setProgress] = useState<KaggriProgress | null>(null);
   const [totalProducts, setTotalProducts] = useState<number>(0);
   const [totalOrders, setTotalOrders] = useState<number>(0);
   const [pendingOrders, setPendingOrders] = useState<number>(0);
+  const [availableBalanceVnd, setAvailableBalanceVnd] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadDashboard = useCallback(async () => {
-    const [elig, prog, prodPage, orderRes] = await Promise.all([
-      onboardingService.getSellingEligibility().catch(() => null),
-      onboardingService.getProgress().catch(() => null),
-      vendorProductService.list({ page: 1, limit: 1 }).catch(() => null),
-      vendorOrderService.list({ page: 1, limit: 20 }).catch(() => null),
+    setLoadError(null);
+    const [eligRes, progRes, prodRes, orderRes, debtRes] = await Promise.allSettled([
+      onboardingService.getSellingEligibility(),
+      onboardingService.getProgress(),
+      vendorProductService.list({ page: 1, limit: 1 }),
+      vendorOrderService.list({ page: 1, limit: 20 }),
+      vendorDebtService.getSummary(),
     ]);
-    if (elig) setEligibility(elig);
-    if (prog) setProgress(prog);
-    if (prodPage) setTotalProducts(prodPage.pagination.total);
-    if (orderRes?.items) {
-      setTotalOrders(orderRes.total ?? orderRes.items.length);
-      const pending = orderRes.items.filter(
+    if (eligRes.status === "fulfilled") setEligibility(eligRes.value);
+    if (progRes.status === "fulfilled") setProgress(progRes.value);
+    if (prodRes.status === "fulfilled") setTotalProducts(prodRes.value.pagination.total);
+    if (orderRes.status === "fulfilled" && orderRes.value?.items) {
+      setTotalOrders(orderRes.value.total ?? orderRes.value.items.length);
+      const pending = orderRes.value.items.filter(
         (o) =>
-          o.status === "PENDING_SUPPLIER_CONFIRMATION" ||
-          o.status === "AWAITING_VENDOR_CONFIRMATION" ||
+          o.status === "AWAITING_CONFIRMATION" ||
+          o.status === "FINANCIAL_AUTHORIZED" ||
           o.status === "PAID"
       ).length;
       setPendingOrders(pending);
+    }
+    if (debtRes.status === "fulfilled") {
+      setAvailableBalanceVnd(toVndNumber(debtRes.value.availableNet));
+    }
+    if (
+      eligRes.status === "rejected" &&
+      progRes.status === "rejected" &&
+      prodRes.status === "rejected" &&
+      orderRes.status === "rejected"
+    ) {
+      const reason = eligRes.reason;
+      setLoadError(
+        reason instanceof Error
+          ? reason.message
+          : "Không thể tải dữ liệu tổng quan nhà cung cấp."
+      );
     }
   }, []);
 
@@ -73,14 +98,20 @@ export default function VendorDashboardScreen() {
     }
   }, [loadDashboard]);
 
-  const isEligible = eligibility ? eligibility.eligible : true;
-  const appStatus = progress?.application?.status || "APPROVED";
+  const isEligible = Boolean(eligibility?.eligible);
+  const appStatus =
+    progress?.application?.status ||
+    user?.vendorApprovalStatus ||
+    "NOT_SUBMITTED";
   const agreementStatus =
     progress?.application?.agreement?.status ||
-    (eligibility?.requirements.agreementSigned ? "SIGNED" : "SIGNED");
-  const docCount = progress?.application?.documents?.length ?? 3;
+    (eligibility?.requirements.agreementSigned ? "SIGNED" : "NOT_SUBMITTED");
+  const docCount = progress?.application?.documents?.length ?? 0;
   const vendorDisplayName =
-    progress?.application?.displayName || "HTX Nông Nghiệp Lạc Dương";
+    progress?.application?.displayName ||
+    user?.company ||
+    user?.name ||
+    "Nhà cung cấp Kaggri";
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -126,6 +157,23 @@ export default function VendorDashboardScreen() {
           </Text>
         </View>
 
+        {loadError ? (
+          <Pressable
+            onPress={handleRefresh}
+            style={[
+              styles.eligibilityBanner,
+              { backgroundColor: colors.badgeRedBg, borderColor: colors.errorContainer },
+            ]}
+          >
+            <Text style={[styles.eligibilityTitle, { color: colors.danger }]}>
+              {loadError}
+            </Text>
+            <Text style={[styles.eligibilitySub, { color: colors.badgeRedText }]}>
+              Chạm để thử tải lại dữ liệu nhà cung cấp.
+            </Text>
+          </Pressable>
+        ) : null}
+
         {/* Hero KPI Grid (Glanceable Dashboard Pattern) */}
         <View style={styles.kpiGrid}>
           <Pressable
@@ -138,7 +186,7 @@ export default function VendorDashboardScreen() {
             <Text style={[styles.kpiValue, pendingOrders > 0 && { color: colors.amber }]}>
               {pendingOrders}
             </Text>
-            <Text style={styles.kpiSub}>Tổng {totalOrders} đơn B2B</Text>
+            <Text style={styles.kpiSub}>Tổng {totalOrders} đơn mua sỉ</Text>
           </Pressable>
 
           <Pressable
@@ -199,7 +247,7 @@ export default function VendorDashboardScreen() {
                   label={pendingOrders > 0 ? `${pendingOrders} ĐƠN MỚI` : "ỔN ĐỊNH"}
                 />
               </View>
-              <Text style={styles.quickBoxTitle}>Đơn hàng B2B</Text>
+              <Text style={styles.quickBoxTitle}>Đơn đặt hàng</Text>
               <Text style={styles.quickBoxSub}>
                 {totalOrders} đơn · {pendingOrders} chờ xử lý
               </Text>
@@ -225,23 +273,27 @@ export default function VendorDashboardScreen() {
             >
               <View style={styles.quickBoxHead}>
                 <MaterialIcons name="account-balance-wallet" size={18} color={colors.green} />
-                <StatusBadge status="APPROVED" label="ESCROW" />
+                <StatusBadge status="APPROVED" label="ĐỐI SOÁT" />
               </View>
               <Text style={styles.quickBoxTitle}>Ví & Đối soát</Text>
-              <Text style={styles.quickBoxSub}>Khả dụng: 128.450.000 ₫</Text>
+              <Text style={styles.quickBoxSub}>
+                {availableBalanceVnd !== null
+                  ? `Khả dụng: ${formatVND(availableBalanceVnd)}`
+                  : "Xem số dư & lịch sử chi trả"}
+              </Text>
             </Pressable>
 
             <Pressable
-              onPress={() => router.push("/vendor/quotes")}
+              onPress={() => router.push("/vendor/credit" as any)}
               style={styles.quickBox}
               accessibilityRole="button"
             >
               <View style={styles.quickBoxHead}>
-                <MaterialIcons name="request-quote" size={18} color={colors.amber} />
-                <StatusBadge status="PREORDER" label="B2B" />
+                <MaterialIcons name="credit-score" size={18} color={colors.amber} />
+                <StatusBadge status="ACTIVE" label="TÍN DỤNG" />
               </View>
-              <Text style={styles.quickBoxTitle}>Báo giá & Đàm phán</Text>
-              <Text style={styles.quickBoxSub}>Gửi báo giá lô sỉ cho đối tác</Text>
+              <Text style={styles.quickBoxTitle}>Tín dụng & Gia hạn</Text>
+              <Text style={styles.quickBoxSub}>Duyệt hạn mức & gia hạn công nợ</Text>
             </Pressable>
           </View>
         </View>
@@ -302,8 +354,8 @@ export default function VendorDashboardScreen() {
           <Text style={styles.panelTitle}>Tiến độ hồ sơ</Text>
           <View style={styles.kvGrid}>
             {[
-              { label: "Trạng thái hồ sơ", value: appStatus },
-              { label: "Thỏa thuận hợp tác", value: agreementStatus },
+              { label: "Trạng thái hồ sơ", value: getStatusLabelVi(appStatus) },
+              { label: "Thỏa thuận hợp tác", value: getStatusLabelVi(agreementStatus) },
               { label: "Tài liệu đã tải", value: `${docCount} tài liệu` },
               {
                 label: "Ghi chú từ Kaggri",

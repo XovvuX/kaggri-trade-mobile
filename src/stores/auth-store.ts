@@ -1,6 +1,13 @@
 import { create } from "zustand";
 import type { User } from "@/types";
-import { setSession, subscribeSession, type KaggriUser } from "@/services/api";
+import {
+  hydrateSession,
+  setSession,
+  subscribeSession,
+  type KaggriUser,
+} from "@/services/api";
+import { useCartStore } from "@/stores/cart-store";
+import { useCheckoutStore } from "@/stores/checkout-store";
 
 export function mapKaggriUserToAppUser(
   kUser: KaggriUser,
@@ -33,15 +40,38 @@ export function mapKaggriUserToAppUser(
 type AuthState = {
   user: User | null;
   isAuthenticated: boolean;
+  hydrated: boolean;
+  hydrate: () => Promise<void>;
   login: (user: User) => void;
   updateUser: (partial: Partial<User>) => void;
   logout: () => void;
-  setRole: (role: "buyer" | "vendor") => void;
 };
 
-export const useAuthStore = create<AuthState>((set) => ({
+let hydratePromise: Promise<void> | null = null;
+
+function clearUserScopedStores() {
+  useCartStore.getState().resetLocal();
+  useCheckoutStore.getState().reset();
+}
+
+export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isAuthenticated: false,
+  hydrated: false,
+
+  hydrate: async () => {
+    if (get().hydrated) return;
+    if (!hydratePromise) {
+      hydratePromise = hydrateSession()
+        .then(() => undefined)
+        .catch(() => undefined)
+        .finally(() => {
+          set({ hydrated: true });
+          hydratePromise = null;
+        });
+    }
+    await hydratePromise;
+  },
 
   login: (user) => {
     if (user.token) {
@@ -82,13 +112,9 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   logout: () => {
     setSession(null);
+    clearUserScopedStores();
     set({ user: null, isAuthenticated: false });
   },
-
-  setRole: (role) =>
-    set((state) => ({
-      user: state.user ? { ...state.user, role } : null,
-    })),
 }));
 
 subscribeSession((session) => {
@@ -96,6 +122,7 @@ subscribeSession((session) => {
     const current = useAuthStore.getState();
     // Only clear if the current user had a real token that expired
     if (current.isAuthenticated && current.user?.token && !current.user.token.startsWith("mock-token-")) {
+      clearUserScopedStores();
       useAuthStore.setState({ user: null, isAuthenticated: false });
     }
   } else {

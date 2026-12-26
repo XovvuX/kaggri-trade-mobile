@@ -37,15 +37,25 @@ const DEMO_CREDENTIALS = {
 export default function LoginScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ role?: "buyer" | "vendor"; redirect?: string }>();
+  const params = useLocalSearchParams<{
+    role?: "buyer" | "vendor";
+    redirect?: string;
+    email?: string;
+    registered?: string;
+  }>();
+  const justRegistered = params.registered === "1";
   const [role, setRole] = useState<"buyer" | "vendor">(params.role ?? "buyer");
   const [phone, setPhone] = useState(
-    (params.role ?? "buyer") === "vendor"
+    params.email
+      ? params.email
+      : (params.role ?? "buyer") === "vendor"
       ? DEMO_CREDENTIALS.vendor.email
       : DEMO_CREDENTIALS.buyer.email
   );
   const [password, setPassword] = useState(
-    (params.role ?? "buyer") === "vendor"
+    params.email
+      ? ""
+      : (params.role ?? "buyer") === "vendor"
       ? DEMO_CREDENTIALS.vendor.password
       : DEMO_CREDENTIALS.buyer.password
   );
@@ -69,13 +79,18 @@ export default function LoginScreen() {
 
   const handleLogin = async () => {
     setError(null);
+    const targetEmail = phone.trim();
+    if (!targetEmail || !password) {
+      setError("Vui lòng nhập Email và Mật khẩu.");
+      return;
+    }
+    if (!/^\S+@\S+\.\S+$/.test(targetEmail)) {
+      setError("Email không hợp lệ.");
+      return;
+    }
     setLoading(true);
     try {
-      const targetEmail =
-        phone.trim() || DEMO_CREDENTIALS[role].email;
-      const targetPassword =
-        password || DEMO_CREDENTIALS[role].password;
-      const res = await authService.login(targetEmail, targetPassword, role);
+      const res = await authService.login(targetEmail, password);
       loginStore(res.user);
       if (res.user.role === "buyer") {
         try {
@@ -150,6 +165,14 @@ export default function LoginScreen() {
             <RoleTabs value={role} onChange={handleRoleSwitch} />
           </View>
 
+          {justRegistered && (
+            <View style={styles.successBanner}>
+              <Text style={styles.successText}>
+                Đăng ký thành công! Vui lòng đăng nhập bằng email và mật khẩu vừa tạo.
+              </Text>
+            </View>
+          )}
+
           {error && (
             <View style={styles.errorBanner}>
               <Text style={styles.errorText}>{error}</Text>
@@ -158,8 +181,8 @@ export default function LoginScreen() {
 
           <View style={styles.fieldsWrap}>
             <Input
-              label="Email hoặc Số điện thoại"
-              placeholder="ban@doanhnghiep.vn hoặc 0912345678"
+              label="Email"
+              placeholder="ban@doanhnghiep.vn"
               value={phone}
               onChangeText={setPhone}
               keyboardType="email-address"
@@ -360,6 +383,20 @@ const styles = StyleSheet.create({
   errorText: {
     fontSize: 12,
     color: colors.badgeRedText,
+    fontWeight: fontWeight.semibold,
+  },
+  successBanner: {
+    backgroundColor: colors.greenSoft,
+    borderColor: colors.green,
+    borderWidth: 1,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  successText: {
+    fontSize: 12,
+    color: colors.badgeGreenText,
     fontWeight: fontWeight.semibold,
   },
   fieldsWrap: {

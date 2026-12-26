@@ -35,6 +35,7 @@ import {
   type KaggriReceivable,
 } from "@/services/api";
 import { formatDate, formatVND } from "@/utils";
+import { getStatusLabelVi } from "@/utils/labels";
 
 function extractQueryParam(url: string, key: string): string | null {
   try {
@@ -268,7 +269,7 @@ export default function BuyerDebtPaymentScreen() {
       } else if (!silentIfPending) {
         Alert.alert(
           "Trạng thái giao dịch",
-          `Giao dịch hiện ở trạng thái: ${detail.status}.`
+          `Giao dịch hiện ở trạng thái: ${getStatusLabelVi(detail.status)}.`
         );
       }
     } catch (err) {
@@ -385,6 +386,12 @@ export default function BuyerDebtPaymentScreen() {
     if (handlingReturnRef.current || !createdPayment) return;
     handlingReturnRef.current = true;
     const code = extractQueryParam(url, "orderCode") || payosOrderCodeRef.current;
+    if (url.includes("/payments/payos/debt-cancel")) {
+      await debtService.cancelPayosDebt(createdPayment.id, code);
+      setPayosUrl(null);
+      Alert.alert("Đã hủy thanh toán", "Bạn có thể mở lại cổng PayOS để thanh toán công nợ.");
+      return;
+    }
     if (code) {
       await debtService.confirmPayosDebtReturn(createdPayment.id, code);
     }
@@ -398,7 +405,7 @@ export default function BuyerDebtPaymentScreen() {
       } else {
         Alert.alert(
           "Trạng thái giao dịch",
-          `Giao dịch hiện ở trạng thái ${detail.status}.`
+          `Giao dịch hiện ở trạng thái: ${getStatusLabelVi(detail.status)}.`
         );
       }
     } catch {
@@ -686,7 +693,7 @@ export default function BuyerDebtPaymentScreen() {
                         provider === "MOCK" && styles.chipTextActive,
                       ]}
                     >
-                      Mock (Dev)
+                      Thanh toán mô phỏng
                     </Text>
                   </Pressable>
                 ) : null}
@@ -704,7 +711,7 @@ export default function BuyerDebtPaymentScreen() {
                     <Text style={styles.primaryBtnText}>
                       {provider === "PAYOS"
                         ? "Thanh toán qua PayOS"
-                        : "Tạo giao dịch Mock"}
+                        : "Tạo giao dịch mô phỏng"}
                     </Text>
                   )}
                 </Pressable>
