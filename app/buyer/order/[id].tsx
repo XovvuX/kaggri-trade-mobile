@@ -39,6 +39,7 @@ import {
   getVendorOrderStatusText,
   getStatusChipColor,
 } from "@/utils";
+import { getProviderLabelVi, getStatusLabelVi } from "@/utils/labels";
 
 const CANCELLABLE_STATUSES = new Set([
   "AWAITING_PAYMENT",
@@ -66,24 +67,8 @@ function getActorLabel(actorType: string): string {
 }
 
 function getPaymentStatusLabel(status?: string | null): string {
-  switch (status) {
-    case "SUCCEEDED":
-    case "PAID":
-      return "Đã thanh toán";
-    case "PENDING":
-    case "AWAITING_PAYMENT":
-      return "Chờ thanh toán";
-    case "PROCESSING":
-      return "Đang xử lý";
-    case "FAILED":
-      return "Thanh toán thất bại";
-    case "EXPIRED":
-      return "Hết hạn thanh toán";
-    case "CANCELLED":
-      return "Đã hủy";
-    default:
-      return status || "Chưa thanh toán";
-  }
+  if (!status) return "Chưa thanh toán";
+  return getStatusLabelVi(status);
 }
 
 function getHeroTheme(order: KaggriParentOrder): {
@@ -98,7 +83,9 @@ function getHeroTheme(order: KaggriParentOrder): {
   if (
     order.status === "CANCELLED" ||
     order.status === "REJECTED" ||
-    order.status === "EXPIRED"
+    order.status === "EXPIRED" ||
+    order.status === "PAYMENT_EXPIRED" ||
+    order.status === "CONFIRMATION_EXPIRED"
   ) {
     return {
       bg: colors.badgeRedBg,
@@ -111,7 +98,10 @@ function getHeroTheme(order: KaggriParentOrder): {
   }
   if (
     order.status === "AWAITING_PAYMENT" ||
+    order.status === "PENDING_PAYMENT" ||
+    order.status === "READY_FOR_PAYMENT" ||
     order.status === "PAYMENT_PROCESSING" ||
+    order.status === "AWAITING_VENDOR_CONFIRMATION" ||
     order.status === "PENDING_SUPPLIER_CONFIRMATION" ||
     order.status === "PARTIALLY_CONFIRMED"
   ) {
@@ -608,7 +598,7 @@ export default function BuyerOrderDetailScreen() {
               {payment?.provider ? (
                 <View style={styles.sumRow}>
                   <Text style={styles.sumLabel}>Phương thức</Text>
-                  <Text style={styles.sumVal}>{payment.provider}</Text>
+                  <Text style={styles.sumVal}>{getProviderLabelVi(payment.provider)}</Text>
                 </View>
               ) : null}
               <View style={styles.sumRow}>
@@ -674,10 +664,13 @@ export default function BuyerOrderDetailScreen() {
               <Pressable
                 style={styles.secondaryBtn}
                 onPress={() =>
-                  router.push(`/buyer/dispute?orderId=${order.orderNumber}` as any)
+                  Alert.alert(
+                    "Hỗ trợ đơn hàng",
+                    `Nếu cần hỗ trợ về giao nhận hoặc chất lượng nông sản cho đơn #${order.orderNumber}, vui lòng liên hệ bộ phận hỗ trợ Kaggri qua tổng đài 1900 6868 hoặc email hotro@kaggri.vn kèm mã đơn hàng.`
+                  )
                 }
               >
-                <Text style={styles.secondaryBtnText}>Khiếu nại / Hỗ trợ</Text>
+                <Text style={styles.secondaryBtnText}>Liên hệ hỗ trợ</Text>
               </Pressable>
             )}
 

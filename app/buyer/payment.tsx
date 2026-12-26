@@ -19,6 +19,7 @@ import { useCheckoutStore } from "@/stores/checkout-store";
 import { orderService, paymentService } from "@/services";
 import type { KaggriOrderPayment, KaggriParentOrder } from "@/services/api";
 import { formatVND } from "@/utils";
+import { getStatusLabelVi } from "@/utils/labels";
 
 function extractQueryParam(url: string, key: string): string | null {
   try {
@@ -179,7 +180,12 @@ export default function PaymentScreen() {
       if (handlingReturnRef.current) return;
       handlingReturnRef.current = true;
 
-      if (url.includes("cancel=true")) {
+      const isCancel =
+        url.includes("/payments/payos/cancel") || url.includes("cancel=true");
+      if (isCancel) {
+        const cancelCode =
+          extractQueryParam(url, "orderCode") || payosOrderCodeRef.current;
+        await paymentService.cancelPayos(orderId, cancelCode);
         setPayosUrl(null);
         Alert.alert("Đã hủy thanh toán", "Bạn có thể mở lại cổng PayOS để thanh toán.");
         return;
@@ -197,14 +203,7 @@ export default function PaymentScreen() {
         if (status.status === "PAID") {
           router.replace(`/buyer/order-success?orderId=${orderId}`);
         } else {
-          const statusLabel =
-            status.status === "PENDING"
-              ? "Đang chờ xác nhận"
-              : status.status === "FAILED"
-              ? "Thanh toán thất bại"
-              : status.status === "EXPIRED"
-              ? "Đã hết hạn"
-              : status.status;
+          const statusLabel = getStatusLabelVi(status.status);
           Alert.alert(
             "Đang cập nhật giao dịch",
             `Trạng thái hiện tại: ${statusLabel}. Vui lòng bấm Kiểm tra trạng thái sau vài giây.`
@@ -219,6 +218,7 @@ export default function PaymentScreen() {
 
   const isPayosCallbackUrl = (url: string) =>
     url.includes("/payments/payos/return") ||
+    url.includes("/payments/payos/cancel") ||
     url.includes("/buyer/orders") ||
     url.includes("status=PAID") ||
     url.includes("cancel=true");
@@ -253,7 +253,7 @@ export default function PaymentScreen() {
       } else {
         Alert.alert(
           "Chưa ghi nhận thanh toán",
-          `Trạng thái hiện tại: ${status.status}. Vui lòng hoàn tất thanh toán qua PayOS và kiểm tra lại.`
+          `Trạng thái hiện tại: ${getStatusLabelVi(status.status)}. Vui lòng hoàn tất thanh toán qua PayOS và kiểm tra lại.`
         );
       }
     } catch (err) {

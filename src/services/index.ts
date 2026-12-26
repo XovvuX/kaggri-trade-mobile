@@ -67,6 +67,7 @@ import {
   registerProductImage,
   registerProductImages,
 } from "@/utils/product-image-map";
+import { normalizeVnPhone } from "@/utils";
 
 // ============================================
 // Unit & Product Mappers (Kaggri API -> vovu UI)
@@ -135,11 +136,7 @@ export function mapPublicProductToAppProduct(p: KaggriPublicProduct): Product {
     available,
     availability: p.inventory?.availability || (available > 0 ? "IN_STOCK" : "OUT_OF_STOCK"),
     unitPrice,
-    priceTiers: [
-      { minQty, maxQty: minQty * 5 - 1, unitPrice },
-      { minQty: minQty * 5, maxQty: minQty * 10 - 1, unitPrice: Math.round(unitPrice * 0.96) },
-      { minQty: minQty * 10, maxQty: null, unitPrice: Math.round(unitPrice * 0.92) },
-    ],
+    priceTiers: [{ minQty, maxQty: null, unitPrice }],
     oldUnitPrice: null,
     amount: unitPrice * minQty,
     images: [...(p.images || [])]
@@ -508,38 +505,26 @@ export const paymentMethodService = {
 export const authService = {
   async login(
     email: string,
-    password: string,
-    fallbackRole: "buyer" | "vendor" = "buyer"
+    password: string
   ): Promise<{ token: string; user: User; isFromApi: boolean }> {
-    try {
-      const session = await api<KaggriSession>("/auth/login", "POST", {
-        email: email.trim(),
-        password,
-      });
-      setSession(session);
-      const user = mapKaggriUserToAppUser(
-        session.user,
-        session.accessToken,
-        session.refreshToken
-      );
-      return { token: session.accessToken, user, isFromApi: true };
-    } catch (err) {
-      // Only fall back to offline mock login if the backend server is completely unreachable
-      if (err instanceof ApiError && err.status === 0) {
-        const user: User = {
-          id: `u-${Date.now()}`,
-          email,
-          name: email.split("@")[0] || "Người dùng",
-          role: fallbackRole,
-          accountStatus: "ACTIVE (Offline)",
-          token: `mock-token-${Date.now()}`,
-        };
-        return { token: user.token!, user, isFromApi: false };
-      }
-      throw err;
-    }
+    const session = await api<KaggriSession>("/auth/login", "POST", {
+      email: email.trim(),
+      password,
+    });
+    setSession(session);
+    const user = mapKaggriUserToAppUser(
+      session.user,
+      session.accessToken,
+      session.refreshToken
+    );
+    return { token: session.accessToken, user, isFromApi: true };
   },
 
+  /**
+   * Creates an account. The Backend returns the created public user (no tokens),
+   * so the caller must sign in separately afterwards.
+   * Business info (companyName / taxCode) is updated after sign-in via `updateMe`.
+   */
   async register(payload: {
     email: string;
     password: string;
@@ -547,49 +532,36 @@ export const authService = {
     phone?: string;
     role: "buyer" | "vendor";
     buyerType?: "INDIVIDUAL" | "BUSINESS";
-    company?: string;
-    taxCode?: string;
-  }): Promise<{ token: string; user: User; isFromApi: boolean }> {
-    try {
-      const apiBody: Record<string, unknown> = {
-        email: payload.email.trim(),
-        password: payload.password,
-        fullName: payload.name.trim(),
-        phone: payload.phone?.trim() || undefined,
-        role: payload.role === "vendor" ? "VENDOR" : "BUYER",
-      };
-      if (payload.role === "buyer") {
-        apiBody.buyerType = payload.buyerType || (payload.company ? "BUSINESS" : "INDIVIDUAL");
-        if (payload.company) apiBody.companyName = payload.company.trim();
-        if (payload.taxCode) apiBody.taxCode = payload.taxCode.trim();
-      }
-
-      const session = await api<KaggriSession>("/auth/register", "POST", apiBody);
-      setSession(session);
-      const user = mapKaggriUserToAppUser(
-        session.user,
-        session.accessToken,
-        session.refreshToken
+  }): Promise<{ email: string }> {
+    if (payload.password.length < 10) {
+      throw new ApiError(
+        400,
+        "VALIDATION_ERROR",
+        "Mật khẩu phải có tối thiểu 10 ký tự."
       );
-      return { token: session.accessToken, user, isFromApi: true };
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 0) {
-        const user: User = {
-          id: `u-${Date.now()}`,
-          email: payload.email,
-          name: payload.name,
-          phone: payload.phone,
-          role: payload.role,
-          company: payload.company,
-          taxCode: payload.taxCode,
-          buyerType: payload.buyerType || "INDIVIDUAL",
-          accountStatus: "ACTIVE (Offline)",
-          token: `mock-token-${Date.now()}`,
-        };
-        return { token: user.token!, user, isFromApi: false };
-      }
-      throw err;
     }
+    const phone = normalizeVnPhone(payload.phone);
+    if (phone === null) {
+      throw new ApiError(
+        400,
+        "VALIDATION_ERROR",
+        "Số điện thoại không hợp lệ. Ví dụ: 0912345678."
+      );
+    }
+
+    const apiBody: Record<string, unknown> = {
+      email: payload.email.trim(),
+      password: payload.password,
+      fullName: payload.name.trim(),
+      role: payload.role === "vendor" ? "VENDOR" : "BUYER",
+    };
+    if (phone) apiBody.phone = phone;
+    if (payload.role === "buyer") {
+      apiBody.buyerType = payload.buyerType || "INDIVIDUAL";
+    }
+
+    await api<unknown>("/auth/register", "POST", apiBody);
+    return { email: String(apiBody.email) };
   },
 
   async logout(): Promise<void> {
@@ -611,19 +583,17 @@ export const authService = {
     return api<KaggriUser>("/users/me");
   },
 
+  /**
+   * Updates the signed-in user profile. `companyName` / `taxCode` are only accepted
+   * by the Backend for BUSINESS buyers, so only send them in that case.
+   */
   async updateMe(payload: {
-    fullName: string;
+    fullName?: string;
     phone?: string;
-  }): Promise<KaggriUser> {
-    return api<KaggriUser>("/users/me", "PATCH", payload);
-  },
-
-  async updateBuyerProfile(payload: {
-    buyerType: "INDIVIDUAL" | "BUSINESS";
     companyName?: string;
     taxCode?: string;
-  }): Promise<unknown> {
-    return api("/buyer-profiles/me", "PUT", payload);
+  }): Promise<KaggriUser> {
+    return api<KaggriUser>("/users/me", "PATCH", payload);
   },
 };
 
@@ -876,6 +846,24 @@ export const paymentService = {
     }
   },
 
+  /** Notifies the Backend that the buyer cancelled the PayOS checkout. */
+  async cancelPayos(
+    orderId: string,
+    orderCode?: number | string | null
+  ): Promise<void> {
+    try {
+      await fetch(
+        `${API_BASE_URL}/payments/payos/cancel${query({
+          orderId,
+          orderCode: orderCode ?? undefined,
+        })}`,
+        { method: "GET", redirect: "manual" }
+      );
+    } catch {
+      // Backend records the cancellation before redirecting; ignore blocked redirects.
+    }
+  },
+
   // Dev-only mock simulator endpoint (matches fe/payment-api.service.ts)
   async resolveMockAttempt(
     attemptId: string,
@@ -1035,6 +1023,24 @@ export const debtService = {
       );
     } catch {
       // Backend processes PayOS verification before redirecting to localhost:4200
+    }
+  },
+
+  /** Notifies the Backend that the buyer cancelled the PayOS debt checkout. */
+  async cancelPayosDebt(
+    debtPaymentId: string,
+    orderCode?: number | string | null
+  ): Promise<void> {
+    try {
+      await fetch(
+        `${API_BASE_URL}/payments/payos/debt-cancel${query({
+          debtPaymentId,
+          orderCode: orderCode ?? undefined,
+        })}`,
+        { method: "GET", redirect: "manual" }
+      );
+    } catch {
+      // Backend records the cancellation before redirecting; ignore blocked redirects.
     }
   },
 

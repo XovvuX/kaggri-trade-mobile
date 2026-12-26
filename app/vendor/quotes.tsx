@@ -109,7 +109,7 @@ export default function VendorQuotesScreen() {
   const handleSubmitQuote = () => {
     Alert.alert(
       "Xác thực chữ ký số & Gửi báo giá",
-      "Báo giá chính thức #BG-20261016-8831 kèm điều khoản ký quỹ Escrow Kaggri sẽ được gửi trực tiếp vào phòng hội thoại với Chuỗi Siêu Thị Thực Phẩm Xanh.",
+      "Báo giá chính thức #BG-20261016-8831 kèm điều khoản thanh toán bảo đảm Kaggri sẽ được gửi trực tiếp vào phòng hội thoại với Chuỗi Siêu Thị Thực Phẩm Xanh.",
       [
         { text: "Xem lại", style: "cancel" },
         {
@@ -132,7 +132,7 @@ export default function VendorQuotesScreen() {
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </Pressable>
           <View>
-            <Text style={styles.headerTitle}>Tạo Báo Giá Sỉ B2B</Text>
+            <Text style={styles.headerTitle}>Tạo Báo Giá Mua Sỉ</Text>
             <Text style={styles.headerSubtitle}>HTX NÔNG NGHIỆP LẠC DƯƠNG</Text>
           </View>
         </View>
@@ -160,7 +160,7 @@ export default function VendorQuotesScreen() {
         <View style={styles.mockBanner}>
           <MaterialIcons name="info-outline" size={16} color={colors.badgeAmberText} />
           <Text style={styles.mockBannerText}>
-            Dữ liệu mô phỏng cục bộ — Tạo báo giá sỉ đang chờ API Backend.
+            Tính năng đang trong giai đoạn thử nghiệm giao diện — thao tác chỉ lưu tạm trên thiết bị.
           </Text>
         </View>
         {/* 1. Sub-bar / HTX Status Banner */}

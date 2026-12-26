@@ -1,9 +1,10 @@
 import React from "react";
 import { View, StyleSheet } from "react-native";
-import { Tabs } from "expo-router";
+import { Redirect, Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialIcons } from "@expo/vector-icons";
 import { colors, fontSize, fontWeight } from "@/theme";
+import { useAuthStore } from "@/stores/auth-store";
 
 type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
 
@@ -21,7 +22,15 @@ function TabIcon({ name, focused }: { name: IconName; focused: boolean }) {
 
 export default function VendorTabLayout() {
   const insets = useSafeAreaInsets();
+  const hydrated = useAuthStore((s) => s.hydrated);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const user = useAuthStore((s) => s.user);
   const bottomPad = Math.max(insets.bottom, 8);
+
+  if (!hydrated) return null;
+  if (!isAuthenticated || user?.role !== "vendor") {
+    return <Redirect href="/auth/login?role=vendor" />;
+  }
 
   return (
     <Tabs

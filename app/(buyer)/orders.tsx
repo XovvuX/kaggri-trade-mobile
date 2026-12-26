@@ -44,7 +44,7 @@ type OrderTabKey = BuyerOrderTabKey;
 const TABS: Array<{ key: OrderTabKey; label: string }> = [
   { key: "ALL", label: "Tất cả" },
   { key: "AWAITING_PAYMENT", label: "Chờ thanh toán" },
-  { key: "PENDING_SUPPLIER_CONFIRMATION", label: "Chờ NCC duyệt" },
+  { key: "PENDING_SUPPLIER_CONFIRMATION", label: "Chờ xác nhận" },
   { key: "PREPARING", label: "Đang chuẩn bị" },
   { key: "SHIPPING", label: "Đang giao" },
   { key: "COMPLETED", label: "Hoàn tất" },
@@ -53,6 +53,9 @@ const TABS: Array<{ key: OrderTabKey; label: string }> = [
 
 const CANCELLABLE_STATUSES = new Set([
   "AWAITING_PAYMENT",
+  "PENDING_PAYMENT",
+  "READY_FOR_PAYMENT",
+  "AWAITING_VENDOR_CONFIRMATION",
   "PENDING_SUPPLIER_CONFIRMATION",
   "PARTIALLY_CONFIRMED",
   "CONFIRMED",
@@ -67,7 +70,9 @@ function getBadgeTone(order: KaggriParentOrder): {
   if (
     order.status === "CANCELLED" ||
     order.status === "REJECTED" ||
-    order.status === "EXPIRED"
+    order.status === "EXPIRED" ||
+    order.status === "PAYMENT_EXPIRED" ||
+    order.status === "CONFIRMATION_EXPIRED"
   ) {
     return {
       bg: colors.badgeRedBg,
@@ -77,7 +82,10 @@ function getBadgeTone(order: KaggriParentOrder): {
   }
   if (
     order.status === "AWAITING_PAYMENT" ||
+    order.status === "PENDING_PAYMENT" ||
+    order.status === "READY_FOR_PAYMENT" ||
     order.status === "PAYMENT_PROCESSING" ||
+    order.status === "AWAITING_VENDOR_CONFIRMATION" ||
     order.status === "PENDING_SUPPLIER_CONFIRMATION" ||
     order.status === "PARTIALLY_CONFIRMED"
   ) {
@@ -128,7 +136,11 @@ function getContextNotice(order: KaggriParentOrder): {
   bg: string;
 } | null {
   const vendorStatuses = order.vendorOrders.map((vo) => vo.status);
-  if (order.status === "AWAITING_PAYMENT") {
+  if (
+    order.status === "AWAITING_PAYMENT" ||
+    order.status === "PENDING_PAYMENT" ||
+    order.status === "READY_FOR_PAYMENT"
+  ) {
     return {
       icon: "schedule",
       text: "Vui lòng hoàn tất thanh toán để giữ đơn và báo giá",
@@ -136,10 +148,13 @@ function getContextNotice(order: KaggriParentOrder): {
       bg: colors.badgeAmberBg,
     };
   }
-  if (order.status === "PENDING_SUPPLIER_CONFIRMATION") {
+  if (
+    order.status === "AWAITING_VENDOR_CONFIRMATION" ||
+    order.status === "PENDING_SUPPLIER_CONFIRMATION"
+  ) {
     return {
       icon: "hourglass-top",
-      text: "Đơn đặt trước đang chờ HTX xác nhận sản lượng & lịch giao",
+      text: "Đơn đặt trước đang chờ nhà cung cấp xác nhận sản lượng & lịch giao",
       color: colors.badgeAmberText,
       bg: colors.badgeAmberBg,
     };
@@ -177,7 +192,10 @@ export default function BuyerOrdersScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [orders, setOrders] = useState<KaggriParentOrder[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -187,6 +205,8 @@ export default function BuyerOrdersScreen() {
     }
   }, [params.tab]);
 
+  const PAGE_SIZE = 20;
+
   const loadOrders = useCallback(
     async (isRefresh = false) => {
       if (!isAuthenticated) return;
@@ -194,8 +214,11 @@ export default function BuyerOrdersScreen() {
       else setLoading(true);
       setError(null);
       try {
-        const res = await orderService.listBuyerOrders({ page: 1, limit: 50 });
-        setOrders(res.items || []);
+        const res = await orderService.listBuyerOrders({ page: 1, limit: PAGE_SIZE });
+        const nextItems = res.items || [];
+        setOrders(nextItems);
+        setPage(1);
+        setHasMore(nextItems.length >= PAGE_SIZE && nextItems.length < (res.total ?? nextItems.length + 1));
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Không thể tải danh sách đơn hàng."
@@ -207,6 +230,27 @@ export default function BuyerOrdersScreen() {
     },
     [isAuthenticated]
   );
+
+  const loadMoreOrders = useCallback(async () => {
+    if (!isAuthenticated || loading || loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const nextPage = page + 1;
+      const res = await orderService.listBuyerOrders({ page: nextPage, limit: PAGE_SIZE });
+      const batch = res.items || [];
+      setOrders((prev) => {
+        const seen = new Set(prev.map((o) => o.id));
+        const merged = [...prev, ...batch.filter((o) => !seen.has(o.id))];
+        setHasMore(batch.length >= PAGE_SIZE && merged.length < (res.total ?? merged.length + 1));
+        return merged;
+      });
+      setPage(nextPage);
+    } catch {
+      // Keep current list on transient load-more error
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [isAuthenticated, loading, loadingMore, hasMore, page]);
 
   useFocusEffect(
     useCallback(() => {
@@ -257,7 +301,7 @@ export default function BuyerOrdersScreen() {
         <View style={styles.guestWrap}>
           <EmptyState
             emoji="📋"
-            title="Theo dõi đơn hàng B2B"
+            title="Theo dõi đơn đặt hàng"
             description="Đăng nhập tài khoản Người mua để xem danh sách đơn hàng, thanh toán và tiến độ giao nhận."
           />
           <Pressable
@@ -421,6 +465,15 @@ export default function BuyerOrdersScreen() {
               colors={[colors.primary]}
             />
           }
+          onEndReached={loadMoreOrders}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            loadingMore ? (
+              <View style={{ paddingVertical: 14, alignItems: "center" }}>
+                <ActivityIndicator size="small" color={colors.primary} />
+              </View>
+            ) : undefined
+          }
           ListEmptyComponent={
             <EmptyState
               emoji="📦"
@@ -443,7 +496,10 @@ export default function BuyerOrdersScreen() {
             );
             const badge = getBadgeTone(order);
             const notice = getContextNotice(order);
-            const canPay = order.status === "AWAITING_PAYMENT";
+            const canPay =
+              order.status === "AWAITING_PAYMENT" ||
+              order.status === "PENDING_PAYMENT" ||
+              order.status === "READY_FOR_PAYMENT";
             const canCancel = CANCELLABLE_STATUSES.has(order.status);
             const isCompleted =
               order.status === "COMPLETED" ||
@@ -579,10 +635,13 @@ export default function BuyerOrdersScreen() {
                       <Pressable
                         style={styles.outlineActionBtn}
                         onPress={() =>
-                          router.push(`/buyer/dispute?orderId=${order.orderNumber}` as any)
+                          Alert.alert(
+                            "Hỗ trợ đơn hàng",
+                            `Nếu cần phản ánh chất lượng hoặc đối soát cho đơn #${order.orderNumber}, vui lòng liên hệ bộ phận hỗ trợ Kaggri qua tổng đài 1900 6868 hoặc email hotro@kaggri.vn kèm mã đơn hàng.`
+                          )
                         }
                       >
-                        <Text style={styles.outlineActionText}>Khiếu nại</Text>
+                        <Text style={styles.outlineActionText}>Hỗ trợ</Text>
                       </Pressable>
                     ) : null}
 

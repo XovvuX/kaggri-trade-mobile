@@ -86,13 +86,13 @@ export function getParentOrderStatusText(status: string): string {
     AWAITING_PAYMENT: "Chờ thanh toán",
     PENDING_PAYMENT: "Chờ thanh toán",
     READY_FOR_PAYMENT: "Sẵn sàng thanh toán",
-    PAYMENT_PROCESSING: "Đang xử lý TT",
-    AWAITING_VENDOR_CONFIRMATION: "Chờ NCC duyệt",
-    PENDING_SUPPLIER_CONFIRMATION: "Chờ NCC duyệt",
+    PAYMENT_PROCESSING: "Đang xử lý thanh toán",
+    AWAITING_VENDOR_CONFIRMATION: "Chờ nhà cung cấp duyệt",
+    PENDING_SUPPLIER_CONFIRMATION: "Chờ nhà cung cấp duyệt",
     PARTIALLY_CONFIRMED: "Xác nhận một phần",
-    CONFIRMED: "NCC đã xác nhận",
+    CONFIRMED: "Đã xác nhận nguồn cung",
     FINANCIAL_AUTHORIZED: "Đã duyệt công nợ",
-    PARTIALLY_PAID: "TT một phần",
+    PARTIALLY_PAID: "Thanh toán một phần",
     PAID: "Đã thanh toán",
     PROCESSING: "Đang xử lý",
     PREPARING: "Đang chuẩn bị",
@@ -104,9 +104,9 @@ export function getParentOrderStatusText(status: string): string {
     EXPIRED: "Đã hết hạn",
     PAYMENT_EXPIRED: "Hết hạn thanh toán",
     CONFIRMATION_EXPIRED: "Hết hạn xác nhận",
-    REJECTED: "NCC từ chối",
+    REJECTED: "Nhà cung cấp từ chối",
   };
-  return map[status] || status;
+  return map[status] || "Đang cập nhật";
 }
 
 export function getVendorOrderStatusText(status: string): string {
@@ -114,8 +114,8 @@ export function getVendorOrderStatusText(status: string): string {
     AWAITING_CONFIRMATION: "Chờ xác nhận nguồn cung",
     CONFIRMED: "Đã xác nhận nguồn cung",
     PENDING_PAYMENT: "Chờ người mua thanh toán",
-    FINANCIAL_AUTHORIZED: "Đã duyệt công nợ • Chờ chuẩn bị",
-    PAID: "Đã thanh toán • Chờ chuẩn bị",
+    FINANCIAL_AUTHORIZED: "Đã duyệt công nợ ",
+    PAID: "Đã thanh toán ",
     PREPARING: "Đang chuẩn bị hàng",
     READY_TO_SHIP: "Sẵn sàng giao",
     SHIPPED: "Đang vận chuyển",
@@ -229,12 +229,15 @@ export function matchesBuyerOrderTab(
   if (tab === "AWAITING_PAYMENT") {
     return (
       order.status === "AWAITING_PAYMENT" ||
+      order.status === "PENDING_PAYMENT" ||
+      order.status === "READY_FOR_PAYMENT" ||
       order.status === "PAYMENT_PROCESSING" ||
       vendorStatuses.includes("PENDING_PAYMENT")
     );
   }
   if (tab === "PENDING_SUPPLIER_CONFIRMATION") {
     return (
+      order.status === "AWAITING_VENDOR_CONFIRMATION" ||
       order.status === "PENDING_SUPPLIER_CONFIRMATION" ||
       order.status === "PARTIALLY_CONFIRMED" ||
       vendorStatuses.includes("AWAITING_CONFIRMATION")
@@ -243,18 +246,26 @@ export function matchesBuyerOrderTab(
   if (tab === "PREPARING") {
     return (
       order.status === "PAID" ||
+      order.status === "FINANCIAL_AUTHORIZED" ||
+      order.status === "PROCESSING" ||
+      order.status === "READY_TO_SHIP" ||
       order.status === "CONFIRMED" ||
       vendorStatuses.some(
-        (s) => s === "PAID" || s === "PREPARING" || s === "READY_TO_SHIP"
+        (s) =>
+          s === "PAID" ||
+          s === "FINANCIAL_AUTHORIZED" ||
+          s === "PREPARING" ||
+          s === "READY_TO_SHIP"
       )
     );
   }
   if (tab === "SHIPPING") {
-    return vendorStatuses.includes("SHIPPED");
+    return order.status === "SHIPPED" || vendorStatuses.includes("SHIPPED");
   }
   if (tab === "COMPLETED") {
     return (
       order.status === "COMPLETED" ||
+      order.status === "DELIVERED" ||
       (vendorStatuses.length > 0 &&
         vendorStatuses.every((s) => s === "DELIVERED" || s === "COMPLETED"))
     );
@@ -264,6 +275,8 @@ export function matchesBuyerOrderTab(
       order.status === "CANCELLED" ||
       order.status === "REJECTED" ||
       order.status === "EXPIRED" ||
+      order.status === "PAYMENT_EXPIRED" ||
+      order.status === "CONFIRMATION_EXPIRED" ||
       (vendorStatuses.length > 0 &&
         vendorStatuses.every((s) => s === "CANCELLED" || s === "REJECTED"))
     );
@@ -288,4 +301,27 @@ export function countBuyerOrdersByTab(
     counts[key] = orders.filter((o) => matchesBuyerOrderTab(o, key)).length;
   }
   return counts;
+}
+
+/**
+ * Normalizes a Vietnamese phone number to the format accepted by the Backend
+ * (`^\+?[1-9]\d{7,14}$`), e.g. `0912 345 678` -> `+84912345678`.
+ * Returns an empty string for blank input and `null` when the value is invalid.
+ */
+export function normalizeVnPhone(raw?: string | null): string | null {
+  const cleaned = (raw ?? "").replace(/[\s.\-()]/g, "");
+  if (!cleaned) return "";
+
+  let normalized: string;
+  if (cleaned.startsWith("+")) {
+    normalized = cleaned;
+  } else if (cleaned.startsWith("0")) {
+    normalized = `+84${cleaned.slice(1)}`;
+  } else if (cleaned.startsWith("84") && cleaned.length >= 10) {
+    normalized = `+${cleaned}`;
+  } else {
+    normalized = `+84${cleaned}`;
+  }
+
+  return /^\+?[1-9]\d{7,14}$/.test(normalized) ? normalized : null;
 }

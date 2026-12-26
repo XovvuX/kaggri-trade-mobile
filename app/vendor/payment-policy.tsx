@@ -156,7 +156,7 @@ export default function VendorPaymentPolicyScreen() {
           <View style={styles.card}>
             <Text style={styles.cardTitle}>1. Thanh toán toàn bộ & Đặt cọc nhận hàng</Text>
             <Text style={styles.hint}>
-              Thanh toán toàn bộ (FULL_PAYMENT) và Đặt cọc trả khi nhận hàng (DEPOSIT_ON_RECEIPT) luôn bật theo chuẩn sàn.
+              Thanh toán toàn bộ và Đặt cọc trả khi nhận hàng luôn được bật theo chuẩn sàn.
             </Text>
             <Text style={styles.label}>Tỷ lệ đặt cọc tối thiểu khi nhận hàng (%)</Text>
             <TextInput
@@ -171,7 +171,7 @@ export default function VendorPaymentPolicyScreen() {
           <View style={styles.card}>
             <View style={styles.switchRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>2. Mua chịu một phần (PARTIAL_CREDIT)</Text>
+                <Text style={styles.cardTitle}>2. Mua chịu một phần</Text>
                 <Text style={styles.hint}>
                   Người mua trả trước một phần, phần còn lại ghi nhận công nợ.
                 </Text>
@@ -207,7 +207,7 @@ export default function VendorPaymentPolicyScreen() {
           <View style={styles.card}>
             <View style={styles.switchRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>3. Mua chịu toàn bộ (FULL_CREDIT)</Text>
+                <Text style={styles.cardTitle}>3. Mua chịu toàn bộ</Text>
                 <Text style={styles.hint}>
                   Người mua trả sau 100% tiền hàng theo hạn mức được duyệt.
                 </Text>

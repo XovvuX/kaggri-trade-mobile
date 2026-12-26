@@ -20,6 +20,7 @@ import { useCartStore } from "@/stores/cart-store";
 import { useCheckoutStore } from "@/stores/checkout-store";
 import { useAuthStore } from "@/stores/auth-store";
 import { formatVND, getUnitPriceForQty } from "@/utils";
+import { getStatusLabelVi } from "@/utils/labels";
 import type { Product, Vendor } from "@/types";
 
 export default function ProductDetailScreen() {
@@ -116,7 +117,7 @@ export default function ProductDetailScreen() {
   const handleAddToCart = async () => {
     if (!isAuthenticated) {
       setPendingAdd({ product: p, vendor: v, qty, goToCheckout: false });
-      router.push(`/auth/login?role=buyer&redirect=/buyer/product/${p.id}`);
+      router.push(`/auth/login?role=buyer&redirect=/buyer/product/${p.slug || p.id}`);
       return;
     }
     try {
@@ -327,7 +328,7 @@ export default function ProductDetailScreen() {
               <Text style={styles.specStrong}>
                 {p.preorderEnabled
                   ? `${p.preorderLeadDays || 3} ngày chuẩn bị`
-                  : "Có hỗ trợ"}
+                  : "Không hỗ trợ"}
               </Text>
             </View>
           </View>
@@ -367,11 +368,11 @@ export default function ProductDetailScreen() {
               ? p.quality.map(([label, value]) => ({ label, value }))
               : [
                   { label: "Giống", value: "Giống tuyển chọn" },
-                  { label: "Phân loại", value: "Loại 1 (Chuẩn B2B)" },
+                  { label: "Phân loại", value: "Loại 1 (Chuẩn mua sỉ)" },
                   { label: "Đóng gói", value: "Thùng / Bao tiêu chuẩn" },
                   { label: "Bảo quản", value: "Kho mát 8 - 12°C" },
                   { label: "Hạn dùng", value: "10 ngày" },
-                  { label: "Tình trạng", value: availabilityStatus },
+                  { label: "Tình trạng", value: getStatusLabelVi(availabilityStatus) },
                 ]
             ).map((item, idx) => (
               <View key={idx} style={styles.infoBox}>

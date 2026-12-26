@@ -166,6 +166,30 @@ export default function VendorChatScreen() {
           </View>
         </View>
 
+        {/* Experimental Preview Notice */}
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            backgroundColor: colors.badgeAmberBg,
+            paddingHorizontal: spacing.gutter,
+            paddingVertical: 8,
+          }}
+        >
+          <MaterialIcons name="info-outline" size={16} color={colors.badgeAmberText} />
+          <Text
+            style={{
+              flex: 1,
+              fontSize: 11,
+              color: colors.badgeAmberText,
+              fontWeight: fontWeight.semibold,
+            }}
+          >
+            Tính năng hội thoại đang trong giai đoạn thử nghiệm giao diện — tin nhắn chỉ lưu tạm trên thiết bị.
+          </Text>
+        </View>
+
         {/* Pinned Contextual Order/Quote Banner */}
         <View style={styles.pinnedBanner}>
           <View style={styles.pinnedLeft}>

@@ -22,7 +22,7 @@ import {
   serifFont,
   spacing,
 } from "@/theme";
-import { creditService, orderService } from "@/services";
+import { creditService, orderService, productService } from "@/services";
 
 interface VendorChoice {
   vendorId: string;
@@ -34,6 +34,8 @@ export default function BuyerCreditApplicationScreen() {
   const insets = useSafeAreaInsets();
 
   const [vendorChoices, setVendorChoices] = useState<VendorChoice[]>([]);
+  const [vendorSearch, setVendorSearch] = useState("");
+  const [loadingVendors, setLoadingVendors] = useState(true);
   const [vendorId, setVendorId] = useState("");
   const [requestedLimit, setRequestedLimit] = useState("50000000");
   const [purpose, setPurpose] = useState("");
@@ -41,17 +43,34 @@ export default function BuyerCreditApplicationScreen() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    orderService
-      .listBuyerOrders({ page: 1, limit: 30 })
-      .then((res) => {
+    let active = true;
+    Promise.allSettled([
+      orderService.listBuyerOrders({ page: 1, limit: 30 }),
+      productService.searchCatalog({ page: 1, limit: 100 }),
+    ])
+      .then(([ordersRes, catalogRes]) => {
+        if (!active) return;
         const map = new Map<string, string>();
-        res.items?.forEach((o) => {
-          o.vendorOrders?.forEach((vo) => {
-            if (vo.vendorId && !map.has(vo.vendorId)) {
-              map.set(vo.vendorId, vo.vendorDisplayName || vo.vendorId);
+        if (ordersRes.status === "fulfilled") {
+          ordersRes.value.items?.forEach((o) => {
+            o.vendorOrders?.forEach((vo) => {
+              if (vo.vendorId && !map.has(vo.vendorId)) {
+                map.set(vo.vendorId, vo.vendorDisplayName || "Nhà cung cấp");
+              }
+            });
+          });
+        }
+        if (catalogRes.status === "fulfilled") {
+          catalogRes.value.rawItems?.forEach((raw) => {
+            const vId =
+              (raw as unknown as { vendorId?: string }).vendorId ||
+              (raw.vendor as unknown as { id?: string })?.id;
+            const vName = raw.vendor?.displayName;
+            if (vId && vName && !map.has(vId)) {
+              map.set(vId, vName);
             }
           });
-        });
+        }
         const list = Array.from(map.entries()).map(([id, name]) => ({
           vendorId: id,
           vendorName: name,
@@ -59,8 +78,19 @@ export default function BuyerCreditApplicationScreen() {
         setVendorChoices(list);
         if (list.length > 0) setVendorId(list[0].vendorId);
       })
-      .catch(() => {});
+      .finally(() => {
+        if (active) setLoadingVendors(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const filteredVendors = vendorSearch.trim()
+    ? vendorChoices.filter((v) =>
+        v.vendorName.toLowerCase().includes(vendorSearch.trim().toLowerCase())
+      )
+    : vendorChoices;
 
   const handleSubmit = async () => {
     const limitVnd = parseInt(requestedLimit.replace(/[^\d]/g, ""), 10);
@@ -125,38 +155,41 @@ export default function BuyerCreditApplicationScreen() {
         ]}
       >
         <View style={styles.card}>
-          {vendorChoices.length > 0 ? (
-            <View style={{ gap: 6 }}>
-              <Text style={styles.label}>Chọn nhà cung cấp từng giao dịch</Text>
-              <View style={styles.chipWrap}>
-                {vendorChoices.map((v) => {
-                  const active = v.vendorId === vendorId;
-                  return (
-                    <Pressable
-                      key={v.vendorId}
-                      onPress={() => setVendorId(v.vendorId)}
-                      style={[styles.chip, active && styles.chipActive]}
-                    >
-                      <Text
-                        style={[styles.chipText, active && styles.chipTextActive]}
-                      >
-                        {v.vendorName}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+          <Text style={styles.label}>Chọn nhà cung cấp *</Text>
+          {vendorChoices.length > 5 ? (
+            <TextInput
+              style={styles.input}
+              value={vendorSearch}
+              onChangeText={setVendorSearch}
+              placeholder="Tìm tên nhà cung cấp / HTX..."
+            />
           ) : null}
-
-          <Text style={styles.label}>Mã nhà cung cấp (Vendor UUID) *</Text>
-          <TextInput
-            style={styles.input}
-            value={vendorId}
-            onChangeText={setVendorId}
-            autoCapitalize="none"
-            placeholder="Nhập UUID nhà cung cấp"
-          />
+          {loadingVendors ? (
+            <ActivityIndicator size="small" color={colors.green} />
+          ) : filteredVendors.length > 0 ? (
+            <View style={styles.chipWrap}>
+              {filteredVendors.map((v) => {
+                const active = v.vendorId === vendorId;
+                return (
+                  <Pressable
+                    key={v.vendorId}
+                    onPress={() => setVendorId(v.vendorId)}
+                    style={[styles.chip, active && styles.chipActive]}
+                  >
+                    <Text
+                      style={[styles.chipText, active && styles.chipTextActive]}
+                    >
+                      {v.vendorName}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : (
+            <Text style={{ fontSize: 12, color: colors.muted }}>
+              Không tìm thấy nhà cung cấp phù hợp.
+            </Text>
+          )}
 
           <Text style={styles.label}>Hạn mức đề nghị (VND) *</Text>
           <TextInput

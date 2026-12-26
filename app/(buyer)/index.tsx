@@ -72,9 +72,14 @@ export default function BuyerHomeScreen() {
   const [products, setProducts] = useState<Product[]>([]);
   const [totalProducts, setTotalProducts] = useState<number>(0);
   const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [filterModalOpen, setFilterModalOpen] = useState(false);
+
+  const PAGE_SIZE = 20;
 
   const cartItemCount = useCartStore((s) => s.totalQty());
   const user = useAuthStore((s) => s.user);
@@ -92,21 +97,39 @@ export default function BuyerHomeScreen() {
     });
   }, []);
 
+  const buildCatalogQuery = useCallback(
+    (targetPage: number) => {
+      const min = Number(minPrice.replace(/\D/g, ""));
+      const max = Number(maxPrice.replace(/\D/g, ""));
+      return {
+        page: targetPage,
+        limit: PAGE_SIZE,
+        categoryId: isApiCategories && selectedCat !== "all" ? selectedCat : undefined,
+        search: searchQuery.trim() || undefined,
+        province: provinceFilter.trim() || undefined,
+        availability: availabilityFilter !== "ALL" ? availabilityFilter : undefined,
+        minPrice: min > 0 ? min : undefined,
+        maxPrice: max > 0 ? max : undefined,
+        sort: sortBy,
+      };
+    },
+    [
+      isApiCategories,
+      selectedCat,
+      searchQuery,
+      provinceFilter,
+      availabilityFilter,
+      minPrice,
+      maxPrice,
+      sortBy,
+    ]
+  );
+
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const min = Number(minPrice.replace(/\D/g, ""));
-      const max = Number(maxPrice.replace(/\D/g, ""));
       const [catalogRes, vends] = await Promise.all([
-        productService.searchCatalog({
-          categoryId: isApiCategories && selectedCat !== "all" ? selectedCat : undefined,
-          search: searchQuery.trim() || undefined,
-          province: provinceFilter.trim() || undefined,
-          availability: availabilityFilter !== "ALL" ? availabilityFilter : undefined,
-          minPrice: min > 0 ? min : undefined,
-          maxPrice: max > 0 ? max : undefined,
-          sort: sortBy,
-        }),
+        productService.searchCatalog(buildCatalogQuery(1)),
         vendorService.list(),
       ]);
       setVendors(vends);
@@ -114,6 +137,11 @@ export default function BuyerHomeScreen() {
       if (catalogRes.isFromApi) {
         setProducts(catalogRes.items);
         setTotalProducts(catalogRes.total);
+        setPage(1);
+        setHasMore(
+          catalogRes.page < catalogRes.pages &&
+            catalogRes.items.length < catalogRes.total
+        );
       } else {
         const vendorMap = new Map(vends.map((v) => [v.id, v]));
         const filtered = catalogRes.items.filter((p) => {
@@ -130,11 +158,45 @@ export default function BuyerHomeScreen() {
         });
         setProducts(filtered);
         setTotalProducts(filtered.length);
+        setPage(1);
+        setHasMore(false);
       }
     } finally {
       setLoading(false);
     }
-  }, [isApiCategories, selectedCat, searchQuery, provinceFilter, availabilityFilter, minPrice, maxPrice, sortBy]);
+  }, [buildCatalogQuery, isApiCategories, selectedCat, provinceFilter]);
+
+  const loadMoreProducts = useCallback(async () => {
+    if (loading || loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const nextPage = page + 1;
+      const catalogRes = await productService.searchCatalog(
+        buildCatalogQuery(nextPage)
+      );
+      if (!catalogRes.isFromApi) {
+        setHasMore(false);
+        return;
+      }
+      setProducts((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        const merged = [
+          ...prev,
+          ...catalogRes.items.filter((p) => !seen.has(p.id)),
+        ];
+        setHasMore(
+          nextPage < catalogRes.pages && merged.length < catalogRes.total
+        );
+        return merged;
+      });
+      setTotalProducts(catalogRes.total);
+      setPage(nextPage);
+    } catch {
+      // Keep current list on transient load-more error
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loading, loadingMore, hasMore, page, buildCatalogQuery]);
 
   useEffect(() => {
     loadData();
@@ -292,6 +354,15 @@ export default function BuyerHomeScreen() {
             tintColor={colors.green}
             colors={[colors.green]}
           />
+        }
+        onEndReached={loadMoreProducts}
+        onEndReachedThreshold={0.4}
+        ListFooterComponent={
+          loadingMore ? (
+            <View style={{ paddingVertical: 16, alignItems: "center" }}>
+              <ActivityIndicator size="small" color={colors.green} />
+            </View>
+          ) : undefined
         }
         ListHeaderComponent={
           <View style={{ gap: 14 }}>

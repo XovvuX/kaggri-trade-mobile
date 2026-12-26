@@ -37,7 +37,6 @@ export default function BuyerProfileScreen() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const updateUser = useAuthStore((s) => s.updateUser);
   const logout = useAuthStore((s) => s.logout);
-  const switchRole = useAuthStore((s) => s.setRole);
   const cartCount = useCartStore((s) => s.totalQty());
   const [orderCounts, setOrderCounts] = useState<Partial<Record<BuyerOrderTabKey, number>>>(
     {}
@@ -46,7 +45,7 @@ export default function BuyerProfileScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      if (!isAuthenticated) return;
+      if (!isAuthenticated || user?.role !== "buyer") return;
       let active = true;
       orderService
         .listBuyerOrders({ page: 1, limit: 50 })
@@ -313,34 +312,6 @@ export default function BuyerProfileScreen() {
             </Pressable>
 
             <Pressable
-              onPress={() => router.push("/buyer/subscriptions" as any)}
-              style={styles.gridTile}
-              accessibilityRole="button"
-            >
-              <View style={styles.tileIconBox}>
-                <MaterialIcons name="event-repeat" size={20} color={colors.green} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.tileTitle}>Đơn định kỳ</Text>
-                <Text style={styles.tileSub}>Lịch giao tuần</Text>
-              </View>
-            </Pressable>
-
-            <Pressable
-              onPress={() => router.push("/buyer/dispute" as any)}
-              style={styles.gridTile}
-              accessibilityRole="button"
-            >
-              <View style={[styles.tileIconBox, { backgroundColor: colors.badgeAmberBg }]}>
-                <MaterialIcons name="report-problem" size={20} color={colors.amber} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.tileTitle}>Khiếu nại</Text>
-                <Text style={styles.tileSub}>Xử lý sự cố</Text>
-              </View>
-            </Pressable>
-
-            <Pressable
               onPress={() => router.push("/buyer/profile-edit" as any)}
               style={styles.gridTile}
               accessibilityRole="button"
@@ -378,7 +349,6 @@ export default function BuyerProfileScreen() {
         <Pressable
           onPress={() => {
             if (user?.role === "vendor") {
-              switchRole("vendor");
               router.replace("/(vendor)");
               return;
             }

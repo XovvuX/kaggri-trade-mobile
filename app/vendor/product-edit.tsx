@@ -38,33 +38,27 @@ export default function VendorProductEditScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const [productId, setProductId] = useState<string | undefined>(id);
-  const [sku, setSku] = useState("TC-DL-001");
-  const [revisionNumber, setRevisionNumber] = useState(2);
+  const [sku, setSku] = useState("");
+  const [revisionNumber, setRevisionNumber] = useState(1);
   const [categories, setCategories] = useState<Array<{ id: string; name: string }>>(DEFAULT_CATEGORIES);
 
   // Form state matching ProductEditor in Kaggri-Trade/fe/src/products.tsx
-  const [name, setName] = useState(id ? "Cà chua Beef Đà Lạt VietGAP" : "");
+  const [name, setName] = useState("");
   const [categoryId, setCategoryId] = useState("rau-cu");
   const [saleUnit, setSaleUnit] = useState("KG");
-  const [unitPriceVnd, setUnitPriceVnd] = useState(id ? "45000" : "");
-  const [minimumOrderQuantity, setMinimumOrderQuantity] = useState(id ? "50" : "10");
-  const [originProvince, setOriginProvince] = useState(id ? "Lâm Đồng" : "");
-  const [originDistrict, setOriginDistrict] = useState(id ? "Đà Lạt" : "");
-  const [variety, setVariety] = useState(id ? "Beef Hà Lan" : "");
-  const [grade, setGrade] = useState(id ? "Loại 1 (4-5 quả/kg)" : "");
-  const [packagingDescription, setPackagingDescription] = useState(
-    id ? "Thùng carton 10kg có lót khay" : ""
-  );
-  const [storageCondition, setStorageCondition] = useState(id ? "Kho mát 8 - 12°C" : "");
-  const [shelfLifeDays, setShelfLifeDays] = useState(id ? "10" : "");
-  const [description, setDescription] = useState(
-    id
-      ? "Cà chua Beef trồng nhà kính công nghệ cao tại Đà Lạt, thu hoạch chín cây buổi sáng, thịt dày, ít hạt, đạt tiêu chuẩn VietGAP."
-      : ""
-  );
+  const [unitPriceVnd, setUnitPriceVnd] = useState("");
+  const [minimumOrderQuantity, setMinimumOrderQuantity] = useState("10");
+  const [originProvince, setOriginProvince] = useState("");
+  const [originDistrict, setOriginDistrict] = useState("");
+  const [variety, setVariety] = useState("");
+  const [grade, setGrade] = useState("");
+  const [packagingDescription, setPackagingDescription] = useState("");
+  const [storageCondition, setStorageCondition] = useState("");
+  const [shelfLifeDays, setShelfLifeDays] = useState("");
+  const [description, setDescription] = useState("");
 
-  const [reviewStatus, setReviewStatus] = useState<string>(id ? "APPROVED" : "DRAFT");
-  const [visibilityStatus, setVisibilityStatus] = useState<string>(id ? "ACTIVE" : "HIDDEN");
+  const [reviewStatus, setReviewStatus] = useState<string>("DRAFT");
+  const [visibilityStatus, setVisibilityStatus] = useState<string>("HIDDEN");
   const [revisions, setRevisions] = useState<KaggriRevision[]>([]);
   const [notice, setNotice] = useState("");
 
@@ -119,7 +113,8 @@ export default function VendorProductEditScreen() {
     };
   }, [id]);
 
-  const handleSaveProduct = async () => {
+  /** Saves the product and returns its ID, or `null` when the Backend call failed. */
+  const handleSaveProduct = async (): Promise<string | null> => {
     const payload = {
       name: name.trim() || "Nông sản Kaggri",
       categoryId,
@@ -148,62 +143,47 @@ export default function VendorProductEditScreen() {
         setReviewStatus(rev.status);
       }
       showNotice("Đã lưu phiên bản sản phẩm trên Kaggri.");
+      return saved.id;
     } catch (err) {
-      if (err instanceof ApiError && err.status !== 0) {
-        showNotice(err.message);
-      } else {
-        showNotice("Đã cập nhật thông tin sản phẩm.");
-      }
+      showNotice(
+        err instanceof Error ? err.message : "Không thể lưu sản phẩm. Vui lòng thử lại."
+      );
+      return null;
     }
   };
 
   const handleSubmitReview = async () => {
-    if (!productId) {
-      await handleSaveProduct();
-    }
+    const targetId = productId ?? (await handleSaveProduct());
+    if (!targetId) return;
     try {
-      if (productId) {
-        const res = await vendorProductService.submitForReview(productId);
-        const rev = res.revisions?.[0];
-        if (rev) setReviewStatus(rev.status);
-      } else {
-        setReviewStatus("PENDING_REVIEW");
-      }
+      const res = await vendorProductService.submitForReview(targetId);
+      const rev = res.revisions?.[0];
+      if (rev) setReviewStatus(rev.status);
       showNotice("Đã gửi sản phẩm để Kaggri xét duyệt.");
     } catch (err) {
-      setReviewStatus("PENDING_REVIEW");
-      if (err instanceof ApiError && err.status !== 0) {
-        showNotice(err.message);
-      } else {
-        showNotice("Đã gửi sản phẩm để Kaggri xét duyệt.");
-      }
+      showNotice(
+        err instanceof Error ? err.message : "Không thể gửi duyệt. Vui lòng thử lại."
+      );
     }
   };
 
   const handleUpdateVisibility = async (vis: "ACTIVE" | "HIDDEN") => {
+    if (!productId) {
+      showNotice("Vui lòng lưu sản phẩm trước khi thay đổi hiển thị.");
+      return;
+    }
     try {
-      if (productId) {
-        const res = await vendorProductService.updateVisibility(productId, vis);
-        setVisibilityStatus(res.visibility);
-      } else {
-        setVisibilityStatus(vis);
-      }
+      const res = await vendorProductService.updateVisibility(productId, vis);
+      setVisibilityStatus(res.visibility);
       showNotice(
         vis === "ACTIVE"
           ? "Sản phẩm đã được hiển thị trên chợ nông sản."
           : "Đã tạm ẩn sản phẩm."
       );
     } catch (err) {
-      setVisibilityStatus(vis);
-      if (err instanceof ApiError && err.status !== 0) {
-        showNotice(err.message);
-      } else {
-        showNotice(
-          vis === "ACTIVE"
-            ? "Sản phẩm đã được hiển thị trên chợ nông sản."
-            : "Đã tạm ẩn sản phẩm."
-        );
-      }
+      showNotice(
+        err instanceof Error ? err.message : "Không thể cập nhật hiển thị. Vui lòng thử lại."
+      );
     }
   };
 
@@ -237,7 +217,9 @@ export default function VendorProductEditScreen() {
           <Text style={styles.eyebrow}>CHI TIẾT SẢN PHẨM</Text>
           <Text style={styles.h1}>{name || "Thêm nông sản mới"}</Text>
           <Text style={styles.subtitle}>
-            Mã SKU: {sku} · Phiên bản #{revisionNumber}
+            {sku
+              ? `Mã sản phẩm: ${sku} · Phiên bản #${revisionNumber}`
+              : "Điền thông tin bên dưới và bấm Lưu để khởi tạo mã sản phẩm"}
           </Text>
         </View>
 
@@ -378,53 +360,35 @@ export default function VendorProductEditScreen() {
         <View style={styles.panel}>
           <Text style={styles.panelTitle}>Ảnh sản phẩm</Text>
 
-          <View style={styles.mediaGrid}>
-            {(revisions[0]?.images && revisions[0].images.length > 0
-              ? revisions[0].images.map((img) => ({
-                  id: img.id,
-                  label: img.altText || "Ảnh sản phẩm",
-                  primary: img.isMain,
-                  emoji: "🍅",
-                  src: resolveProductImageUrl(productId, img),
-                }))
-              : [
-                  {
-                    id: "m1",
-                    label: "Ảnh đại diện lô hàng",
-                    primary: true,
-                    emoji: "🍅",
-                    src: "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c3/Organic_home-grown_tomatoes_-_unripe_to_ripe.jpg/960px-Organic_home-grown_tomatoes_-_unripe_to_ripe.jpg",
-                  },
-                  {
-                    id: "m2",
-                    label: "Ảnh quy cách đóng thùng",
-                    primary: false,
-                    emoji: "📦",
-                    src: "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/be/Picture_of_a_ripe_tomato.jpg/960px-Picture_of_a_ripe_tomato.jpg",
-                  },
-                ]
-            ).map((m) => (
-              <View key={m.id} style={styles.mediaCard}>
-                <View style={styles.mediaPreview}>
-                  <RemoteImage
-                    uri={m.src}
-                    preferredWidth={500}
-                    style={{ width: "100%", height: "100%", borderRadius: borderRadius.sm }}
-                    resizeMode="cover"
-                    fallback={<Text style={{ fontSize: 28 }}>{m.emoji}</Text>}
-                  />
-                </View>
-                <View style={styles.mediaRow}>
-                  <Text style={styles.mediaLabel} numberOfLines={1}>
-                    {m.primary ? "Ảnh chính" : "Ảnh phụ"}
-                  </Text>
-                  <Pressable hitSlop={6}>
-                    <Text style={styles.deleteLink}>Xóa</Text>
-                  </Pressable>
-                </View>
-              </View>
-            ))}
-          </View>
+          {revisions[0]?.images && revisions[0].images.length > 0 ? (
+            <View style={styles.mediaGrid}>
+              {revisions[0].images.map((img) => {
+                const src = resolveProductImageUrl(productId, img);
+                return (
+                  <View key={img.id} style={styles.mediaCard}>
+                    <View style={styles.mediaPreview}>
+                      <RemoteImage
+                        uri={src}
+                        preferredWidth={500}
+                        style={{ width: "100%", height: "100%", borderRadius: borderRadius.sm }}
+                        resizeMode="cover"
+                        fallback={<Text style={{ fontSize: 28 }}>🌿</Text>}
+                      />
+                    </View>
+                    <View style={styles.mediaRow}>
+                      <Text style={styles.mediaLabel} numberOfLines={1}>
+                        {img.isMain ? "Ảnh chính" : "Ảnh phụ"}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          ) : (
+            <Text style={styles.mutedText}>
+              Chưa có ảnh sản phẩm nào được tải lên cho phiên bản này.
+            </Text>
+          )}
 
           <Pressable
             onPress={() => Alert.alert("Thêm ảnh", "Chọn ảnh thực tế từ thư viện hoặc chụp tại vườn.")}
@@ -485,28 +449,26 @@ export default function VendorProductEditScreen() {
         {/* Panel 5: Phiên bản & lịch sử xét duyệt */}
         <View style={styles.panel}>
           <Text style={styles.panelTitle}>Phiên bản & lịch sử xét duyệt</Text>
-          {(revisions.length > 0
-            ? revisions.map((r) => ({
-                num: r.revisionNumber,
-                sub: `${Number(r.unitPriceVnd).toLocaleString("vi-VN")} ₫ / ${r.saleUnit.toLowerCase()}`,
-                status: r.status,
-              }))
-            : [
-                { num: 2, sub: "45.000 ₫ / kg · Đã duyệt hiển thị", status: "APPROVED" },
-                { num: 1, sub: "42.000 ₫ / kg · Khởi tạo ban đầu", status: "ARCHIVED" },
-              ]
-          ).map((ver, idx) => (
-            <View
-              key={ver.num}
-              style={[styles.versionItem, idx > 0 && styles.versionItemBorder]}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.versionStrong}>Phiên bản #{ver.num}</Text>
-                <Text style={styles.versionSub}>{ver.sub}</Text>
+          {revisions.length > 0 ? (
+            revisions.map((r, idx) => (
+              <View
+                key={r.id || r.revisionNumber}
+                style={[styles.versionItem, idx > 0 && styles.versionItemBorder]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.versionStrong}>Phiên bản #{r.revisionNumber}</Text>
+                  <Text style={styles.versionSub}>
+                    {`${Number(r.unitPriceVnd).toLocaleString("vi-VN")} ₫ / ${r.saleUnit.toLowerCase()}`}
+                  </Text>
+                </View>
+                <StatusBadge status={r.status} />
               </View>
-              <StatusBadge status={ver.status} />
-            </View>
-          ))}
+            ))
+          ) : (
+            <Text style={styles.mutedText}>
+              Lịch sử phiên bản sẽ hiển thị sau khi bạn lưu sản phẩm lần đầu.
+            </Text>
+          )}
         </View>
       </ScrollView>
 

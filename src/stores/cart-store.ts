@@ -60,6 +60,7 @@ type CartState = {
   bulkDelete: (itemIds: string[]) => Promise<void>;
   updateQty: (productId: string, qty: number, itemId?: string) => Promise<void>;
   clear: () => Promise<void>;
+  resetLocal: () => void;
   totalAmount: () => number;
   totalQty: () => number;
   vendorCount: () => number;
@@ -257,6 +258,18 @@ export const useCartStore = create<CartState>((set, get) => ({
     }
     set({ items: [], estimatedSubtotalVnd: 0, totalVendorsCount: 0 });
   },
+
+  resetLocal: () =>
+    set({
+      items: [],
+      pendingAdd: null,
+      loading: false,
+      syncing: false,
+      error: null,
+      isFromApi: false,
+      estimatedSubtotalVnd: 0,
+      totalVendorsCount: 0,
+    }),
 
   totalAmount: () => {
     const state = get();

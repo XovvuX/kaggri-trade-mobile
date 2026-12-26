@@ -9,6 +9,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   RefreshControl,
+  ActivityIndicator,
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -17,6 +18,7 @@ import { colors, fontSize, fontWeight, spacing, borderRadius, serifFont, tabular
 import { Header } from "@/components/Header";
 import { Input } from "@/components/Input";
 import { StatusBadge } from "@/components/StatusBadge";
+import { EmptyState } from "@/components/EmptyState";
 import { vendorProductService, formatSaleUnit } from "@/services";
 import { ApiError } from "@/services/api";
 
@@ -29,67 +31,102 @@ type AdjustmentRecord = {
   createdAt: string;
 };
 
+type VendorProductOption = {
+  id: string;
+  name: string;
+  sku: string;
+};
+
 export default function VendorInventoryScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id?: string }>();
 
-  const [productName, setProductName] = useState("Cà chua Beef Đà Lạt VietGAP");
+  const [vendorProducts, setVendorProducts] = useState<VendorProductOption[]>([]);
+  const [selectedProductId, setSelectedProductId] = useState<string | undefined>(id);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const [productName, setProductName] = useState("");
   const [unitLabel, setUnitLabel] = useState("kg");
-  const [onHand, setOnHand] = useState(2500);
-  const [reserved, setReserved] = useState(320);
+  const [onHand, setOnHand] = useState(0);
+  const [reserved, setReserved] = useState(0);
   const available = Math.max(0, onHand - reserved);
 
   const [deltaQuantity, setDeltaQuantity] = useState("");
   const [reason, setReason] = useState("");
-  const [allowPreorder, setAllowPreorder] = useState(true);
+  const [allowPreorder, setAllowPreorder] = useState(false);
   const [preorderLeadDays, setPreorderLeadDays] = useState("3");
-  const [preorderLimit, setPreorderLimit] = useState("1000");
-  const [expectedDate, setExpectedDate] = useState("2026-10-25");
+  const [preorderLimit, setPreorderLimit] = useState("");
+  const [expectedDate, setExpectedDate] = useState("");
   const [notice, setNotice] = useState("");
 
-  const [history, setHistory] = useState<AdjustmentRecord[]>([
-    {
-      id: "adj-1",
-      deltaQuantity: 500,
-      reason: "Nhập đợt thu hoạch sáng từ nhà kính số 3",
-      previousOnHandQuantity: 2000,
-      newOnHandQuantity: 2500,
-      createdAt: "16/10/2026 · 07:30",
-    },
-    {
-      id: "adj-2",
-      deltaQuantity: -150,
-      reason: "Xuất đơn sỉ Siêu thị Thực phẩm Xanh",
-      previousOnHandQuantity: 2150,
-      newOnHandQuantity: 2000,
-      createdAt: "15/10/2026 · 16:20",
-    },
-  ]);
+  const [history, setHistory] = useState<AdjustmentRecord[]>([]);
 
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadInventory = useCallback(async () => {
-    if (!id) return;
-    const [prod, inv, hist] = await Promise.all([
-      vendorProductService.getById(id).catch(() => null),
-      vendorProductService.getInventory(id).catch(() => null),
-      vendorProductService.getInventoryHistory(id).catch(() => null),
-    ]);
-    if (prod) {
-      const rev = prod.revisions?.[0] || prod.publishedRevision;
-      if (rev?.name) setProductName(rev.name);
-      if (rev?.saleUnit) setUnitLabel(formatSaleUnit(rev.saleUnit));
-      setAllowPreorder(Boolean(prod.preorderEnabled));
-      if (prod.preorderLeadDays) setPreorderLeadDays(String(prod.preorderLeadDays));
+  const activeProductId = id || selectedProductId;
+
+  useEffect(() => {
+    if (id) {
+      setSelectedProductId(id);
+      return;
     }
-    if (inv) {
+    let mounted = true;
+    setLoading(true);
+    setErrorMsg("");
+    vendorProductService
+      .list({ page: 1, limit: 50 })
+      .then((res) => {
+        if (!mounted) return;
+        const options: VendorProductOption[] = (res.items || []).map((p) => {
+          const rev = p.revisions?.[0] || p.publishedRevision;
+          return {
+            id: p.id,
+            name: rev?.name || p.sku,
+            sku: p.sku,
+          };
+        });
+        setVendorProducts(options);
+        if (options.length > 0) {
+          setSelectedProductId((prev) => prev || options[0].id);
+        } else {
+          setLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (!mounted) return;
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : "Không thể tải danh sách sản phẩm của nhà cung cấp."
+        );
+        setLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [id]);
+
+  const loadInventory = useCallback(async () => {
+    if (!activeProductId) return;
+    setLoading(true);
+    setErrorMsg("");
+    try {
+      const [prod, inv, hist] = await Promise.all([
+        vendorProductService.getById(activeProductId),
+        vendorProductService.getInventory(activeProductId),
+        vendorProductService.getInventoryHistory(activeProductId).catch(() => []),
+      ]);
+      const rev = prod.revisions?.[0] || prod.publishedRevision;
+      setProductName(rev?.name || prod.sku);
+      setUnitLabel(formatSaleUnit(rev?.saleUnit));
+      setAllowPreorder(Boolean(prod.preorderEnabled));
+      setPreorderLeadDays(String(prod.preorderLeadDays ?? 3));
       setOnHand(Number(inv.onHandQuantity || 0));
       setReserved(Number(inv.reservedQuantity || 0));
-    }
-    if (hist && hist.length > 0) {
       setHistory(
-        hist.map((h) => ({
+        (hist || []).map((h) => ({
           id: h.id,
           deltaQuantity: Number(h.changeQuantity),
           reason: h.reason,
@@ -98,8 +135,16 @@ export default function VendorInventoryScreen() {
           createdAt: new Date(h.createdAt).toLocaleString("vi-VN"),
         }))
       );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Không thể tải thông tin tồn kho sản phẩm."
+      );
+    } finally {
+      setLoading(false);
     }
-  }, [id]);
+  }, [activeProductId]);
 
   useEffect(() => {
     loadInventory();
@@ -116,78 +161,68 @@ export default function VendorInventoryScreen() {
 
   const handleAdjust = async () => {
     const delta = Number(deltaQuantity);
+    if (!activeProductId) {
+      setNotice("Vui lòng chọn sản phẩm cần điều chỉnh tồn kho.");
+      return;
+    }
     if (!delta || !reason.trim()) {
       setNotice("Vui lòng nhập số lượng cộng/trừ và lý do điều chỉnh.");
       return;
     }
-    if (id) {
-      try {
-        const inv = await vendorProductService.adjustInventory(id, delta, reason.trim());
-        setOnHand(Number(inv.onHandQuantity || 0));
-        setReserved(Number(inv.reservedQuantity || 0));
-        const hist = await vendorProductService.getInventoryHistory(id);
-        setHistory(
-          hist.map((h) => ({
-            id: h.id,
-            deltaQuantity: Number(h.changeQuantity),
-            reason: h.reason,
-            previousOnHandQuantity: Number(h.previousQuantity),
-            newOnHandQuantity: Number(h.newQuantity),
-            createdAt: new Date(h.createdAt).toLocaleString("vi-VN"),
-          }))
-        );
-        setDeltaQuantity("");
-        setReason("");
-        setNotice("Đã cập nhật tồn kho trên hệ thống Kaggri.");
-        setTimeout(() => setNotice(""), 3000);
-        return;
-      } catch (err) {
-        if (err instanceof ApiError && err.status !== 0) {
-          setNotice(err.message);
-          return;
-        }
-      }
+    try {
+      const inv = await vendorProductService.adjustInventory(
+        activeProductId,
+        delta,
+        reason.trim()
+      );
+      setOnHand(Number(inv.onHandQuantity || 0));
+      setReserved(Number(inv.reservedQuantity || 0));
+      const hist = await vendorProductService
+        .getInventoryHistory(activeProductId)
+        .catch(() => []);
+      setHistory(
+        (hist || []).map((h) => ({
+          id: h.id,
+          deltaQuantity: Number(h.changeQuantity),
+          reason: h.reason,
+          previousOnHandQuantity: Number(h.previousQuantity),
+          newOnHandQuantity: Number(h.newQuantity),
+          createdAt: new Date(h.createdAt).toLocaleString("vi-VN"),
+        }))
+      );
+      setDeltaQuantity("");
+      setReason("");
+      setNotice("Đã cập nhật tồn kho trên hệ thống Kaggri.");
+      setTimeout(() => setNotice(""), 3000);
+    } catch (err) {
+      setNotice(
+        err instanceof ApiError
+          ? err.message
+          : "Không thể cập nhật tồn kho. Vui lòng thử lại."
+      );
     }
-    const prev = onHand;
-    const next = Math.max(0, prev + delta);
-    setOnHand(next);
-    setHistory([
-      {
-        id: "adj-" + Date.now(),
-        deltaQuantity: delta,
-        reason: reason.trim(),
-        previousOnHandQuantity: prev,
-        newOnHandQuantity: next,
-        createdAt: "Vừa xong",
-      },
-      ...history,
-    ]);
-    setDeltaQuantity("");
-    setReason("");
-    setNotice("Đã cập nhật tồn kho.");
-    setTimeout(() => setNotice(""), 3000);
   };
 
   const handleSavePreorder = async () => {
-    if (id) {
-      try {
-        await vendorProductService.updatePreorder(
-          id,
-          allowPreorder,
-          Number(preorderLeadDays) || 3
-        );
-        setNotice("Đã lưu cấu hình đặt trước trên Kaggri.");
-        setTimeout(() => setNotice(""), 3000);
-        return;
-      } catch (err) {
-        if (err instanceof ApiError && err.status !== 0) {
-          setNotice(err.message);
-          return;
-        }
-      }
+    if (!activeProductId) {
+      setNotice("Vui lòng chọn sản phẩm cần cấu hình đặt trước.");
+      return;
     }
-    setNotice("Đã lưu cấu hình đặt trước.");
-    setTimeout(() => setNotice(""), 3000);
+    try {
+      await vendorProductService.updatePreorder(
+        activeProductId,
+        allowPreorder,
+        Number(preorderLeadDays) || 3
+      );
+      setNotice("Đã lưu cấu hình đặt trước trên Kaggri.");
+      setTimeout(() => setNotice(""), 3000);
+    } catch (err) {
+      setNotice(
+        err instanceof ApiError
+          ? err.message
+          : "Không thể lưu cấu hình đặt trước. Vui lòng thử lại."
+      );
+    }
   };
 
   return (
@@ -198,11 +233,66 @@ export default function VendorInventoryScreen() {
       <Header
         eyebrow="QUẢN LÝ NGUỒN HÀNG"
         title="Tồn kho & đặt trước"
-        subtitle={`${productName} · Đơn vị: ${unitLabel}`}
+        subtitle={
+          productName
+            ? `${productName} · Đơn vị: ${unitLabel}`
+            : "Chọn sản phẩm để quản lý tồn kho"
+        }
         leftIcon="arrow-back"
         onLeftPress={() => router.back()}
       />
 
+      {!id && vendorProducts.length > 0 ? (
+        <View style={styles.productPickerBar}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.productPickerRow}
+          >
+            {vendorProducts.map((item) => {
+              const active = item.id === activeProductId;
+              return (
+                <Pressable
+                  key={item.id}
+                  onPress={() => setSelectedProductId(item.id)}
+                  style={[
+                    styles.productPickerChip,
+                    active && styles.productPickerChipActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.productPickerText,
+                      active && styles.productPickerTextActive,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {item.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      ) : null}
+
+      {loading && !productName ? (
+        <View style={styles.centerBox}>
+          <ActivityIndicator size="large" color={colors.green} />
+        </View>
+      ) : !activeProductId ? (
+        <View style={styles.centerBox}>
+          <EmptyState
+            title="Chưa có sản phẩm nào"
+            description={
+              errorMsg ||
+              "Hãy đăng sản phẩm đầu tiên để quản lý tồn kho và cấu hình đặt trước."
+            }
+            actionLabel="Đăng sản phẩm mới"
+            onAction={() => router.push("/vendor/product-edit")}
+          />
+        </View>
+      ) : (
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -222,6 +312,13 @@ export default function VendorInventoryScreen() {
           />
         </View>
 
+        {errorMsg ? (
+          <View style={styles.noticeBox}>
+            <MaterialIcons name="error-outline" size={16} color={colors.danger} />
+            <Text style={[styles.noticeText, { color: colors.danger }]}>{errorMsg}</Text>
+          </View>
+        ) : null}
+
         {notice ? (
           <View style={styles.noticeBox}>
             <MaterialIcons name="info-outline" size={16} color={colors.green} />
@@ -236,21 +333,21 @@ export default function VendorInventoryScreen() {
             <Text style={styles.statStrong}>
               {onHand.toLocaleString("vi-VN")}
             </Text>
-            <Text style={styles.statUnit}>kg</Text>
+            <Text style={styles.statUnit}>{unitLabel}</Text>
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statSpan}>Đã giữ chỗ</Text>
             <Text style={styles.statStrong}>
               {reserved.toLocaleString("vi-VN")}
             </Text>
-            <Text style={styles.statUnit}>kg</Text>
+            <Text style={styles.statUnit}>{unitLabel}</Text>
           </View>
           <View style={[styles.statCard, styles.statCardHighlight]}>
             <Text style={styles.statSpan}>Khả dụng</Text>
             <Text style={[styles.statStrong, { color: colors.green }]}>
               {available.toLocaleString("vi-VN")}
             </Text>
-            <Text style={styles.statUnit}>kg</Text>
+            <Text style={styles.statUnit}>{unitLabel}</Text>
           </View>
         </View>
 
@@ -329,7 +426,7 @@ export default function VendorInventoryScreen() {
               keyboardType="numeric"
             />
             <Input
-              label="Sản lượng nhận đặt trước tối đa (kg)"
+              label={`Sản lượng nhận đặt trước tối đa (${unitLabel})`}
               value={preorderLimit}
               onChangeText={setPreorderLimit}
               keyboardType="numeric"
@@ -353,19 +450,21 @@ export default function VendorInventoryScreen() {
         <View style={styles.panel}>
           <Text style={styles.panelTitle}>Lịch sử điều chỉnh</Text>
 
-          {history.map((a, idx) => (
+          {history.length === 0 ? (
+            <Text style={styles.historySub}>Chưa có lịch sử điều chỉnh tồn kho.</Text>
+          ) : history.map((a, idx) => (
             <View
               key={a.id}
               style={[styles.historyItem, idx > 0 && styles.historyItemBorder]}
             >
               <View style={{ flex: 1 }}>
                 <Text style={styles.historyDelta}>
-                  {a.deltaQuantity > 0 ? `+${a.deltaQuantity}` : a.deltaQuantity} kg ·{" "}
+                  {a.deltaQuantity > 0 ? `+${a.deltaQuantity}` : a.deltaQuantity} {unitLabel} ·{" "}
                   <Text style={styles.historyReason}>{a.reason}</Text>
                 </Text>
                 <Text style={styles.historySub}>
                   {a.previousOnHandQuantity.toLocaleString("vi-VN")} →{" "}
-                  {a.newOnHandQuantity.toLocaleString("vi-VN")} kg · {a.createdAt}
+                  {a.newOnHandQuantity.toLocaleString("vi-VN")} {unitLabel} · {a.createdAt}
                 </Text>
               </View>
               <StatusBadge
@@ -376,6 +475,7 @@ export default function VendorInventoryScreen() {
           ))}
         </View>
       </ScrollView>
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -589,5 +689,43 @@ const styles = StyleSheet.create({
   },
   quickDeltaTextActive: {
     color: colors.green,
+  },
+  centerBox: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: spacing.lg,
+  },
+  productPickerBar: {
+    backgroundColor: colors.panel,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+    paddingVertical: 10,
+  },
+  productPickerRow: {
+    paddingHorizontal: spacing.gutter,
+    gap: 8,
+  },
+  productPickerChip: {
+    maxWidth: 220,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+    borderColor: colors.inputBorder,
+    backgroundColor: colors.bg,
+  },
+  productPickerChipActive: {
+    borderColor: colors.green,
+    backgroundColor: colors.greenSoft,
+  },
+  productPickerText: {
+    fontSize: 12,
+    fontWeight: fontWeight.semibold,
+    color: colors.text,
+  },
+  productPickerTextActive: {
+    color: colors.green,
+    fontWeight: fontWeight.bold,
   },
 });

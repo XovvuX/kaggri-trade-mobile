@@ -32,7 +32,7 @@ import { useProductImageLookup } from "@/utils/product-image-map";
 const TABS = [
   { key: "ALL", label: "Tất cả" },
   { key: "AWAITING_CONFIRMATION", label: "Chờ xác nhận" },
-  { key: "PAID", label: "Đã TT · Chờ chuẩn bị" },
+  { key: "PAID", label: "Đã thanh toán" },
   { key: "PREPARING", label: "Đang chuẩn bị" },
   { key: "READY_TO_SHIP", label: "Sẵn sàng giao" },
   { key: "COMPLETED", label: "Hoàn tất" },
@@ -64,17 +64,25 @@ export default function VendorOrdersScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [orders, setOrders] = useState<KaggriVendorOrder[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const PAGE_SIZE = 20;
 
   const loadOrders = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     setError(null);
     try {
-      const res = await vendorOrderService.list({ page: 1, limit: 50 });
-      setOrders(res.items || []);
+      const res = await vendorOrderService.list({ page: 1, limit: PAGE_SIZE });
+      const nextItems = res.items || [];
+      setOrders(nextItems);
+      setPage(1);
+      setHasMore(nextItems.length >= PAGE_SIZE && nextItems.length < (res.total ?? nextItems.length + 1));
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Không thể tải danh sách đơn hàng."
@@ -84,6 +92,27 @@ export default function VendorOrdersScreen() {
       setRefreshing(false);
     }
   }, []);
+
+  const loadMoreOrders = useCallback(async () => {
+    if (loading || loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const nextPage = page + 1;
+      const res = await vendorOrderService.list({ page: nextPage, limit: PAGE_SIZE });
+      const batch = res.items || [];
+      setOrders((prev) => {
+        const seen = new Set(prev.map((o) => o.id));
+        const merged = [...prev, ...batch.filter((o) => !seen.has(o.id))];
+        setHasMore(batch.length >= PAGE_SIZE && merged.length < (res.total ?? merged.length + 1));
+        return merged;
+      });
+      setPage(nextPage);
+    } catch {
+      // Keep current list on transient load-more error
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loading, loadingMore, hasMore, page]);
 
   useFocusEffect(
     useCallback(() => {
@@ -121,7 +150,7 @@ export default function VendorOrdersScreen() {
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
         <Text style={styles.headerTitle} accessibilityRole="header">
-          Đơn hàng B2B
+          Đơn đặt hàng
         </Text>
         <View style={styles.headerActions}>
           <Pressable
@@ -246,6 +275,15 @@ export default function VendorOrdersScreen() {
               tintColor={colors.primary}
               colors={[colors.primary]}
             />
+          }
+          onEndReached={loadMoreOrders}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            loadingMore ? (
+              <View style={{ paddingVertical: 14, alignItems: "center" }}>
+                <ActivityIndicator size="small" color={colors.primary} />
+              </View>
+            ) : undefined
           }
           ListEmptyComponent={
             <EmptyState

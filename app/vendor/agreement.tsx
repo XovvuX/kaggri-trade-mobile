@@ -23,6 +23,11 @@ import { Header } from "@/components/Header";
 import { StatusBadge } from "@/components/StatusBadge";
 import { onboardingService } from "@/services";
 import { ApiError, type KaggriAgreement } from "@/services/api";
+import {
+  getActorRoleLabelVi,
+  getAgreementAuditLabelVi,
+  getStatusLabelVi,
+} from "@/utils/labels";
 
 export default function VendorAgreementScreen() {
   const router = useRouter();
@@ -188,7 +193,7 @@ export default function VendorAgreementScreen() {
               1. Minh bạch nguồn gốc: Nhà cung cấp cam kết kê khai trung thực vùng trồng, giống, phân loại, quy cách đóng gói và chứng nhận chất lượng (VietGAP, GlobalGAP, OCOP).
             </Text>
             <Text style={styles.termsParagraph}>
-              2. Đảm bảo sản lượng & tồn kho: Cập nhật kịp thời số lượng tồn thực tế và khả năng nhận đặt trước để các thương vụ B2B diễn ra thuận lợi.
+              2. Đảm bảo sản lượng & tồn kho: Cập nhật kịp thời số lượng tồn thực tế và khả năng nhận đặt trước để các đơn đặt hàng thu mua sỉ diễn ra thuận lợi.
             </Text>
             <Text style={styles.termsParagraph}>
               3. Phối hợp kiểm định & đối soát: Đồng hành cùng Kaggri trong khâu kiểm tra chất lượng khi giao nhận và đối soát thanh toán minh bạch qua tài khoản ngân hàng đã đăng ký.
@@ -213,7 +218,10 @@ export default function VendorAgreementScreen() {
             </Text>
             <Text style={styles.metaText}>Người đại diện ký: {legalRepName}</Text>
             <Text style={styles.metaText}>
-              Trạng thái: {agreements[0]?.status || (agreementSigned ? "SIGNED" : "DRAFT")}
+              Trạng thái:{" "}
+              {getStatusLabelVi(
+                agreements[0]?.status || (agreementSigned ? "SIGNED" : "DRAFT")
+              )}
             </Text>
           </View>
 
@@ -266,7 +274,8 @@ export default function VendorAgreementScreen() {
             {auditTrail.map((ev, idx) => (
               <View key={ev.id} style={[styles.historyRow, idx > 0 && styles.rowBorder]}>
                 <Text style={styles.historyTitle}>
-                  {ev.action} {ev.actorRole ? `(${ev.actorRole})` : ""}
+                  {getAgreementAuditLabelVi(ev.action)}
+                  {ev.actorRole ? ` (${getActorRoleLabelVi(ev.actorRole)})` : ""}
                 </Text>
                 <Text style={styles.historyTime}>
                   {new Date(ev.createdAt).toLocaleString("vi-VN")}
